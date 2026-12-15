@@ -1,0 +1,19 @@
+# Only pipeline/, ingest/, api/ and the documentation corpus are COPYed into
+# the API image (see api/Dockerfile) - everything else here just bloats and
+# slows down the build-context transfer, and .env/data/ must never reach a
+# build.
+.git/
+.github/
+tests/
+docs/
+data/
+export/
+*.duckdb
+*.duckdb.wal
+.env
+.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+LICENSE

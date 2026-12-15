@@ -1,0 +1,88 @@
+name: Daily ETL Pipeline
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # 6 AM UTC daily (9 AM EAT)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: etl
+  cancel-in-progress: false
+
+jobs:
+  etl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # The published JSON is written to a staging folder, then pushed to the
+      # dashboard repository. The warehouse stays here: both projects read the
+      # same base, so the numbers can never drift between them.
+      - name: Run ETL Pipeline
+        env:
+          DASHBOARD_DATA_DIR: ${{ github.workspace }}/export
+        run: python -m pipeline.main all
+
+      - name: Commit updated warehouse stamp
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Stamp api/ with this run's timestamp: it's the only reliable way to
+          # force Docker to invalidate its cached layer for the pipeline run in
+          # api/Dockerfile on Render. Without it, a rebuild triggered when
+          # nothing under api/ or pipeline/ changed reuses the cached layer
+          # wholesale and silently republishes the same stale data forever.
+          date -u +%Y-%m-%dT%H:%M:%SZ > api/BUILD_STAMP
+          git add api/BUILD_STAMP
+          git diff --cached --quiet || git commit -m "chore: daily build stamp $(date +%Y-%m-%d)"
+          git push
+
+      - name: Publish data to the dashboard repository
+        env:
+          # Fine-grained PAT with Contents: read & write on the dashboard repo.
+          DASHBOARD_REPO_TOKEN: ${{ secrets.DASHBOARD_REPO_TOKEN }}
+        run: |
+          if [ -z "$DASHBOARD_REPO_TOKEN" ]; then
+            echo "::warning::DASHBOARD_REPO_TOKEN is not set - skipping dashboard sync."
+            exit 0
+          fi
+          git clone --depth 1 \
+            "https://x-access-token:${DASHBOARD_REPO_TOKEN}@github.com/${{ github.repository_owner }}/opendataviz-pipeline.git" \
+            dashboard-checkout
+          rm -rf dashboard-checkout/dashboard/public/data
+          mkdir -p dashboard-checkout/dashboard/public/data
+          cp -R export/. dashboard-checkout/dashboard/public/data/
+          cd dashboard-checkout
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dashboard/public/data
+          if git diff --cached --quiet; then
+            echo "Dashboard data already up to date."
+            exit 0
+          fi
+          git commit -m "chore: update dashboard data $(date +%Y-%m-%d)"
+          git push
+
+      # The dashboard (static site) redeploys automatically when the commit
+      # above lands. The API is different: its data is baked into a Docker
+      # image at build time (no persistent disk on the free tier), so it stays
+      # frozen until something rebuilds it. This hook keeps both in sync.
+      - name: Trigger API redeploy on Render
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"

@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            requirements-ingest.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install \
+            -r requirements.txt \
+            -r requirements-dev.txt \
+            -r requirements-ingest.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests (pytest, including ingestion)
+        run: python -m pytest -q
+
+  security:
+    name: Security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          # orjson 3.13.0 (transitive via dlt) has 4 advisories with no fixed
+          # release yet. Keep the audit strict for everything else and revisit
+          # as soon as an upstream fix is published.
+          pip-audit -r requirements.txt \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
+
+  transform:
+    name: dbt (DuckDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-transform.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-transform.txt
+
+      - name: Seed raw fixtures
+        run: python scripts/seed_dbt_fixtures.py --output data/raw
+
+      - name: dbt build
+        env:
+          RAW_DATA_DIR: ${{ github.workspace }}/data/raw
+          DBT_DUCKDB_PATH: ${{ github.workspace }}/data/analytics.duckdb
+        run: dbt build --project-dir transform --profiles-dir transform --threads 2
+
+  orchestration:
+    name: Orchestration (Dagster)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-ingest.txt
+            requirements-orchestration.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-ingest.txt -r requirements-orchestration.txt -r requirements-dev.txt
+
+      - name: Test asset graph
+        run: python -m pytest tests/test_orchestration.py -q

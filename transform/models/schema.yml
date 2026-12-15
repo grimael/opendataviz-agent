@@ -1,0 +1,221 @@
+version: 2
+
+models:
+  - name: stg_worldbank__observations
+    description: "World Bank WDI raw observations, typed and source-tagged."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["worldbank"]
+
+  - name: stg_imf__weo_observations
+    description: "IMF WEO raw observations, typed, with forecast flag."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["imf"]
+
+  - name: stg_unicef__observations
+    description: "UNICEF Global Databases observations, typed, with child health/welfare tags."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["unicef"]
+
+  - name: stg_ilostat__observations
+    description: "ILOSTAT labour market observations, typed, with employment metrics."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["ilostat"]
+
+  - name: stg_faostat__observations
+    description: "FAOSTAT food and agriculture observations, typed, with food security metrics."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["faostat"]
+
+  - name: int_observations_unified
+    description: "All sources unified, latest vintage per source/country/indicator/year."
+    columns:
+      - name: source_observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+
+  - name: mart_country_indicator_year
+    description: "One value per country/indicator/year, source priority applied."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: indicator_code
+        tests:
+          - not_null
+      - name: year
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["worldbank", "imf", "unicef", "ilostat", "faostat", "who", "itu", "unesco", "comtrade", "afdb"]
+
+  - name: stg_who__observations
+    description: "WHO Global Health Observatory observations."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["who"]
+
+  - name: stg_itu__observations
+    description: "ITU Telecommunications observations."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["itu"]
+
+  - name: stg_unesco__observations
+    description: "UNESCO UIS Education observations."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["unesco"]
+
+  - name: stg_comtrade__observations
+    description: "UN Comtrade Merchandise Trade observations."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["comtrade"]
+
+  - name: stg_afdb__observations
+    description: "AfDB socio-economic indicators observations."
+    columns:
+      - name: observation_key
+        tests:
+          - unique
+          - not_null
+      - name: country_iso3
+        tests:
+          - not_null
+      - name: source
+        tests:
+          - accepted_values:
+              values: ["afdb"]

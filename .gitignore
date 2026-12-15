@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+/build/
+/develop-eggs/
+/dist/
+/downloads/
+/eggs/
+/.eggs/
+/lib/
+/lib64/
+/parts/
+/sdist/
+/var/
+/wheels/
+*.egg-info/
+*.egg
+.installed.cfg
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# DuckDB warehouse and local export staging
+*.duckdb
+*.duckdb.wal
+/data/
+/export/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+.pytest_cache/
+pytest-cache-files-*/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# dbt artifacts (models are versioned; build output is not)
+transform/target/
+transform/dbt_packages/
+transform/logs/
+
+# AI coding assistant config/instructions - not part of the project itself
+CLAUDE.md
+AGENTS.md
+.claude/

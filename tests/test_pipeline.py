@@ -13,14 +13,17 @@ def test_config_has_all_countries():
     assert len(AFRICAN_COUNTRIES) == 54
 
 
-def test_config_has_60_indicators():
-    """Verify we have 60 indicators configured, 15 per pole."""
+def test_config_has_96_indicators():
+    """Verify we have 96 indicators configured: 15 on each historical pole, 6 on the 6 new poles."""
     from pipeline.config import INDICATORS, POLES
     from collections import Counter
-    assert len(INDICATORS) == 60
+    assert len(POLES) == 10
+    assert len(INDICATORS) == 96
     by_pole = Counter(v["category"] for v in INDICATORS.values())
     assert set(by_pole) == set(POLES)
-    assert all(count == 15 for count in by_pole.values())
+    for pole, count in by_pole.items():
+        expected = 15 if pole in {"Economy", "Health", "Education", "Infrastructure"} else 6
+        assert count == expected, pole
 
 
 def test_config_dq_thresholds_cover_all_indicators():
@@ -42,7 +45,7 @@ def test_transform_empty_input():
     result = transform_records([])
     assert result["facts"] == []
     assert len(result["dim_country"]) == 54
-    assert len(result["dim_indicator"]) == 60
+    assert len(result["dim_indicator"]) == 96
 
 
 def test_transform_sample_record():

@@ -714,10 +714,14 @@ class Projector:
     def run_all(
         self,
         method: str = "auto",
+        codes: list[str] | None = None,
     ) -> list[ProjectionResult]:
-        """Project every configured indicator."""
+        """Project every configured indicator (or a subset via ``codes``)."""
         results = []
-        for code in INDICATORS:
+        selected = codes if codes is not None else list(INDICATORS)
+        for code in selected:
+            if code not in INDICATORS:
+                continue
             started_at = monotonic()
             result = self.project_indicator(
                 code,

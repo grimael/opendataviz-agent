@@ -14,7 +14,7 @@ def list_indicators(
     pole: str | None = Query(None, max_length=32, description=f"Filter to one pole: {', '.join(POLES)}"),
     conn: duckdb.DuckDBPyConnection = Depends(get_connection),
 ):
-    """List indicators grouped by pole (Economy / Health / Education / Infrastructure)."""
+    """List indicators grouped by pole (all configured poles)."""
     if pole and pole not in POLES:
         raise HTTPException(status_code=400, detail=f"Unknown pole {pole!r}. Expected one of {POLES}")
 

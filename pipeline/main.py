@@ -15,6 +15,7 @@ from .imputation import DataImputer
 from .projection import Projector
 from .quality import run_quality_checks
 from .export import export_all, export_quality_report
+from .config import INDICATORS, DB_PATH
 
 console = Console()
 
@@ -143,6 +144,65 @@ def run_export(quality_report: dict | None = None) -> None:
     console.print("[bold green]✅ Dashboard data exported[/]")
 
 
+def missing_indicator_codes() -> list[str]:
+    """Configured indicators that have no non-null fact in the warehouse yet."""
+    import duckdb
+
+    if not DB_PATH.exists():
+        return list(INDICATORS)
+    conn = duckdb.connect(str(DB_PATH), read_only=True)
+    try:
+        present = {
+            row[0]
+            for row in conn.execute(
+                """
+                SELECT DISTINCT di.indicator_code
+                FROM fact_indicators f
+                JOIN dim_indicator di ON di.indicator_key = f.indicator_key
+                WHERE f.value IS NOT NULL
+                """
+            ).fetchall()
+        }
+    except duckdb.Error:
+        present = set()
+    finally:
+        conn.close()
+    return [code for code in INDICATORS if code not in present]
+
+
+def run_backfill() -> None:
+    """Extract, transform and load only the configured indicators missing in DuckDB.
+
+    Unlike the full pipeline this leaves existing facts, secondary-source
+    indicators and projections untouched, so it is safe to run when a new
+    pole is added to ``pipeline/config.py``.
+    """
+    codes = missing_indicator_codes()
+    if not codes:
+        console.print("[green]All configured indicators already have data.[/]")
+        return
+    console.print(
+        Panel(
+            f"🌍 [bold green]Backfill[/] — Extracting {len(codes)} missing indicators",
+            expand=False,
+        )
+    )
+    start = time.time()
+    raw_records = extract_all(codes=codes)
+    if not raw_records:
+        console.print("[bold red]No records extracted![/]")
+        sys.exit(1)
+    data = transform_records(raw_records)
+    import httpx
+    with httpx.Client() as client:
+        country_metadata = extract_country_metadata(client)
+    load_all(data, country_metadata)
+    console.print(
+        f"[bold green]✅ Backfill complete in {time.time() - start:.1f}s "
+        f"({len(set(codes))} indicators requested)[/]"
+    )
+
+
 def main() -> None:
     """Main entry point."""
     command = sys.argv[1] if len(sys.argv) > 1 else "all"
@@ -150,6 +210,8 @@ def main() -> None:
     if command == "extract":
         raw = extract_all()
         console.print(f"Extracted {len(raw)} records")
+    elif command == "backfill":
+        run_backfill()
     elif command == "pipeline":
         run_pipeline()
     elif command == "impute":

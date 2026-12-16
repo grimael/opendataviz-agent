@@ -3,10 +3,10 @@
 Strategy: missing values are filled using multivariate imputation
 (KNNImputer / IterativeImputer from scikit-learn) rather than indicator-by-
 indicator interpolation. For a given indicator, all other indicators in the
-same pole (Economy / Health / Education / Infrastructure) are pivoted into a
-wide (country, year) x indicator matrix and used as correlated context
-features — e.g. under-5 mortality is imputed using health expenditure,
-physicians density, immunization rates, etc. from the same country-year.
+same pole are pivoted into a wide (country, year) x indicator matrix and used
+as correlated context features — e.g. under-5 mortality is imputed using health
+expenditure, physicians density, immunization rates, etc. from the same
+country-year.
 
 Real observed values are never modified: only cells that are NULL in
 fact_indicators get written, and each imputed cell is flagged with
@@ -180,11 +180,24 @@ class DataImputer:
             written += 1
         return written
 
-    def run_all(self, method: str = "knn") -> list[ImputationResult]:
-        """Run imputation for every configured indicator, pole by pole."""
+    def run_all(
+        self,
+        method: str = "knn",
+        codes: list[str] | None = None,
+    ) -> list[ImputationResult]:
+        """Run imputation for every configured indicator, pole by pole.
+
+        ``codes`` limits the run to a subset (e.g. the indicators of newly
+        added poles) without touching the others.
+        """
         results = []
+        selected = set(codes) if codes is not None else None
         for pole in POLES:
-            pole_codes = [code for code, meta in INDICATORS.items() if meta["category"] == pole]
+            pole_codes = [
+                code for code, meta in INDICATORS.items()
+                if meta["category"] == pole
+                and (selected is None or code in selected)
+            ]
             for code in pole_codes:
                 res = self.impute_indicator(code, method=method)
                 results.append(res)

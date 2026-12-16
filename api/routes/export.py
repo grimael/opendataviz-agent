@@ -55,8 +55,8 @@ def export_bundle(
     requested = [part.strip() for part in indicators.split(",") if part.strip()]
     if not requested:
         raise HTTPException(status_code=400, detail="At least one indicator is required")
-    if len(requested) > 60:
-        raise HTTPException(status_code=400, detail="At most 60 indicators per export")
+    if len(requested) > 96:
+        raise HTTPException(status_code=400, detail="At most 96 indicators per export")
 
     codes: list[str] = []
     for requested_code in requested:

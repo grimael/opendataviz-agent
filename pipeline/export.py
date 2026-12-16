@@ -150,8 +150,9 @@ def _export_country_profiles(conn: duckdb.DuckDBPyConnection) -> None:
     
     path = DASHBOARD_DATA_DIR / "country_profiles.json"
     with open(path, "w") as f:
-        # No indent: with 60 indicators x 54 countries x 25 years, pretty-printing
-        # roughly triples this file's size for a payload nothing renders as text.
+        # No indent: with dozens of indicators x 54 countries x 25 years,
+        # pretty-printing roughly triples this file's size for a payload
+        # nothing renders as text.
         json.dump(profiles, f, separators=(",", ":"))
     logger.info(f"Exported {len(profiles)} country profiles")
 

@@ -128,9 +128,35 @@ def load_dimensions(
     conn: duckdb.DuckDBPyConnection,
     data: dict[str, list[dict]],
 ) -> None:
-    """Load dimension tables with a delete-and-insert pattern."""
-    conn.execute("DELETE FROM dim_country")
+    """Upsert dimension tables without reassigning existing surrogate keys.
+
+    Keeping existing keys matters on an incremental run: facts (and
+    projections) loaded by an earlier run point at those keys. Deleting the
+    dimensions would either orphan them or, worse, silently attach old facts
+    to whichever indicator now owns the recycled key. Secondary-source
+    indicators that are absent from ``data`` are left untouched.
+    """
+    existing_countries = dict(
+        conn.execute("SELECT iso3_code, country_key FROM dim_country").fetchall()
+    )
+    used_country_keys = set(existing_countries.values())
+    next_country_key = (max(used_country_keys) if used_country_keys else 0) + 1
     for row in data["dim_country"]:
+        iso3 = row["iso3_code"]
+        key = existing_countries.get(iso3)
+        if key is not None:
+            conn.execute(
+                """
+                UPDATE dim_country
+                SET iso2_code = ?, country_name = ?, region = ?
+                WHERE country_key = ?
+                """,
+                [row["iso2_code"], row["country_name"], row["region"], key],
+            )
+            continue
+        key = row.get("country_key")
+        if key is None or key in used_country_keys:
+            key = next_country_key
         conn.execute(
             """
             INSERT INTO dim_country (
@@ -143,17 +169,42 @@ def load_dimensions(
             VALUES (?, ?, ?, ?, ?)
             """,
             [
-                row["country_key"],
-                row["iso3_code"],
+                key,
+                iso3,
                 row["iso2_code"],
                 row["country_name"],
                 row["region"],
             ],
         )
+        existing_countries[iso3] = key
+        used_country_keys.add(key)
+        next_country_key = max(next_country_key, key + 1)
     logger.info("Loaded %s countries", len(data["dim_country"]))
 
-    conn.execute("DELETE FROM dim_indicator")
+    existing_indicators = dict(
+        conn.execute("SELECT indicator_code, indicator_key FROM dim_indicator").fetchall()
+    )
+    next_indicator_key = (max(existing_indicators.values()) if existing_indicators else 0) + 1
     for row in data["dim_indicator"]:
+        code = row["indicator_code"]
+        if code in existing_indicators:
+            conn.execute(
+                """
+                UPDATE dim_indicator
+                SET indicator_name = ?, category = ?, unit = ?, short_name = ?
+                WHERE indicator_key = ?
+                """,
+                [
+                    row["indicator_name"],
+                    row["category"],
+                    row["unit"],
+                    row["short_name"],
+                    existing_indicators[code],
+                ],
+            )
+            continue
+        key = next_indicator_key
+        next_indicator_key += 1
         conn.execute(
             """
             INSERT INTO dim_indicator (
@@ -167,27 +218,26 @@ def load_dimensions(
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             [
-                row["indicator_key"],
-                row["indicator_code"],
+                key,
+                code,
                 row["indicator_name"],
                 row["category"],
                 row["unit"],
                 row["short_name"],
             ],
         )
+        existing_indicators[code] = key
     logger.info("Loaded %s indicators", len(data["dim_indicator"]))
 
-    conn.execute("DELETE FROM dim_date")
     for row in data["dim_date"]:
         conn.execute(
             """
-            INSERT INTO dim_date (
-                date_key,
-                year,
-                decade,
-                is_recent
-            )
+            INSERT INTO dim_date (date_key, year, decade, is_recent)
             VALUES (?, ?, ?, ?)
+            ON CONFLICT (date_key) DO UPDATE SET
+                year = EXCLUDED.year,
+                decade = EXCLUDED.decade,
+                is_recent = EXCLUDED.is_recent
             """,
             [
                 row["date_key"],
@@ -216,6 +266,9 @@ def load_facts(
         for row in facts
         if row.get("indicator_code")
     }
+    indicator_keys = dict(
+        conn.execute("SELECT indicator_code, indicator_key FROM dim_indicator").fetchall()
+    )
     if incoming_codes:
         placeholders = ",".join("?" for _ in incoming_codes)
         conn.execute(
@@ -234,6 +287,10 @@ def load_facts(
     for index in range(0, len(facts), batch_size):
         batch = facts[index:index + batch_size]
         for row in batch:
+            # Resolve the surrogate key from the warehouse so facts always
+            # follow the dimension row, even if keys were preserved from an
+            # earlier run rather than the deterministic transform mapping.
+            key = indicator_keys.get(row.get("indicator_code"), row["indicator_key"])
             conn.execute(
                 """
                 INSERT INTO fact_indicators (
@@ -247,7 +304,7 @@ def load_facts(
                 """,
                 [
                     row["country_key"],
-                    row["indicator_key"],
+                    key,
                     row["date_key"],
                     row["value"],
                     row["yoy_change"],

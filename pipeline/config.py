@@ -54,9 +54,12 @@ WB_DATE_RANGE = get_wb_date_range(end_year=WB_END_YEAR)
 WB_PER_PAGE = 10000  # Max to avoid pagination
 
 # --- Indicators ---
-# Organized into 4 poles: Economy, Health, Education, Infrastructure (15 each = 60 total).
-# The 10 original indicators are folded into the pole that fits them best
-# (e.g. population/unemployment/fdi_inflows -> Economy, internet_users -> Infrastructure).
+# Organized into 10 poles. The historical 4 poles (Economy, Health, Education,
+# Infrastructure) each hold 15 World Bank indicators; the 6 cross-cutting poles
+# added later (Agriculture, Labour, Environment, Governance, Demography, Trade)
+# each hold 6 World Bank indicators -> 96 catalogued here.
+# Secondary sources (IMF, FAO, ILO, WHO, ITU, UNESCO, UNICEF, AfDB, Comtrade)
+# are merged into the 4 historical poles by pipeline/multi_source.py.
 INDICATORS = {
     # ── Economy (15) ──────────────────────────────────────────────
     "NY.GDP.MKTP.CD": {"name": "GDP (current US$)", "category": "Economy", "unit": "US$", "short": "gdp"},
@@ -125,10 +128,69 @@ INDICATORS = {
     "IS.VEH.NVEH.P3": {"name": "Motor Vehicles (per 1,000 people)", "category": "Infrastructure", "unit": "per 1,000", "short": "motor_vehicles"},
     "IS.AIR.PSGR": {"name": "Air Transport, Passengers Carried", "category": "Infrastructure", "unit": "count", "short": "air_passengers"},
     "SH.H2O.SMDW.ZS": {"name": "Safely Managed Drinking Water Services (% of population)", "category": "Infrastructure", "unit": "%", "short": "safe_water_access"},
+
+    # ── Agriculture (6) ───────────────────────────────────────────
+    "AG.LND.AGRI.ZS": {"name": "Agricultural Land (% of land area)", "category": "Agriculture", "unit": "%", "short": "agri_land"},
+    "AG.PRD.FOOD.XD": {"name": "Food Production Index (2014-2016 = 100)", "category": "Agriculture", "unit": "index", "short": "food_production_index"},
+    "AG.YLD.CREL.KG": {"name": "Cereal Yield (kg per hectare)", "category": "Agriculture", "unit": "kg/ha", "short": "cereal_yield"},
+    "AG.CON.FERT.ZS": {"name": "Fertilizer Consumption (kg per hectare of arable land)", "category": "Agriculture", "unit": "kg/ha", "short": "fertilizer_consumption"},
+    "AG.LND.IRIG.AG.ZS": {"name": "Agricultural Irrigated Land (% of total agricultural land)", "category": "Agriculture", "unit": "%", "short": "irrigated_land"},
+    "NV.AGR.TOTL.ZS": {"name": "Agriculture, Forestry and Fishing Value Added (% of GDP)", "category": "Agriculture", "unit": "%", "short": "agriculture_value_added"},
+
+    # ── Labour (6) ────────────────────────────────────────────────
+    "SL.TLF.CACT.ZS": {"name": "Labor Force Participation Rate (% ages 15+)", "category": "Labour", "unit": "%", "short": "labor_force_participation"},
+    "SL.UEM.1524.ZS": {"name": "Youth Unemployment (% of labor force ages 15-24)", "category": "Labour", "unit": "%", "short": "youth_unemployment"},
+    "SL.EMP.TOTL.SP.ZS": {"name": "Employment to Population Ratio, 15+ (%)", "category": "Labour", "unit": "%", "short": "employment_ratio"},
+    "SL.AGR.EMPL.ZS": {"name": "Employment in Agriculture (% of total employment)", "category": "Labour", "unit": "%", "short": "employment_agriculture"},
+    "SL.IND.EMPL.ZS": {"name": "Employment in Industry (% of total employment)", "category": "Labour", "unit": "%", "short": "employment_industry"},
+    "SL.SRV.EMPL.ZS": {"name": "Employment in Services (% of total employment)", "category": "Labour", "unit": "%", "short": "employment_services"},
+
+    # ── Environment (6) ───────────────────────────────────────────
+    "EN.GHG.CO2.PC.CE.AR5": {"name": "CO2 Emissions per Capita (t CO2e)", "category": "Environment", "unit": "t CO2e", "short": "co2_emissions_pc"},
+    "EN.GHG.CO2.MT.CE.AR5": {"name": "CO2 Emissions, Total (Mt CO2e)", "category": "Environment", "unit": "Mt CO2e", "short": "co2_emissions_total"},
+    "AG.LND.FRST.ZS": {"name": "Forest Area (% of land area)", "category": "Environment", "unit": "%", "short": "forest_area"},
+    "ER.H2O.FWTL.ZS": {"name": "Annual Freshwater Withdrawals (% of internal resources)", "category": "Environment", "unit": "%", "short": "freshwater_withdrawals"},
+    "EN.ATM.PM25.MC.M3": {"name": "PM2.5 Air Pollution, Mean Annual Exposure (µg/m³)", "category": "Environment", "unit": "µg/m³", "short": "pm25_exposure"},
+    "EG.ELC.RNEW.ZS": {"name": "Renewable Electricity Output (% of total electricity output)", "category": "Environment", "unit": "%", "short": "renewable_electricity"},
+
+    # ── Governance (6) ────────────────────────────────────────────
+    "IQ.CPA.PUBS.XQ": {"name": "CPIA Public Sector Management and Institutions Rating", "category": "Governance", "unit": "1-6", "short": "cpia_public_sector"},
+    "IQ.CPA.PROP.XQ": {"name": "CPIA Property Rights and Rule-Based Governance Rating", "category": "Governance", "unit": "1-6", "short": "cpia_property_rights"},
+    "IQ.CPA.TRAN.XQ": {"name": "CPIA Transparency, Accountability and Corruption Rating", "category": "Governance", "unit": "1-6", "short": "cpia_transparency"},
+    "IQ.CPA.FINQ.XQ": {"name": "CPIA Quality of Budgetary and Financial Management Rating", "category": "Governance", "unit": "1-6", "short": "cpia_budget"},
+    "GC.TAX.TOTL.GD.ZS": {"name": "Tax Revenue (% of GDP)", "category": "Governance", "unit": "%", "short": "tax_revenue"},
+    "IC.BUS.NDNS.ZS": {"name": "New Business Density (registrations per 1,000 people ages 15-64)", "category": "Governance", "unit": "per 1,000", "short": "new_business_density"},
+
+    # ── Demography (6) ────────────────────────────────────────────
+    "SP.POP.GROW": {"name": "Population Growth (annual %)", "category": "Demography", "unit": "%", "short": "population_growth"},
+    "SP.URB.TOTL.IN.ZS": {"name": "Urban Population (% of total population)", "category": "Demography", "unit": "%", "short": "urban_population"},
+    "SP.POP.0014.TO.ZS": {"name": "Population Ages 0-14 (% of total population)", "category": "Demography", "unit": "%", "short": "population_0_14"},
+    "SP.POP.65UP.TO.ZS": {"name": "Population Ages 65+ (% of total population)", "category": "Demography", "unit": "%", "short": "population_65_plus"},
+    "SP.POP.DPND": {"name": "Age Dependency Ratio (% of working-age population)", "category": "Demography", "unit": "%", "short": "age_dependency_ratio"},
+    "SP.DYN.CBRT.IN": {"name": "Birth Rate, Crude (per 1,000 people)", "category": "Demography", "unit": "per 1,000", "short": "birth_rate"},
+
+    # ── Trade (6) ─────────────────────────────────────────────────
+    "NE.TRD.GNFS.ZS": {"name": "Trade (% of GDP)", "category": "Trade", "unit": "%", "short": "trade_gdp"},
+    "NV.IND.MANF.ZS": {"name": "Manufacturing Value Added (% of GDP)", "category": "Trade", "unit": "%", "short": "manufacturing_value_added"},
+    "NV.IND.TOTL.ZS": {"name": "Industry Value Added (% of GDP)", "category": "Trade", "unit": "%", "short": "industry_value_added"},
+    "BX.GSR.GNFS.CD": {"name": "Exports of Goods and Services (BoP, current US$)", "category": "Trade", "unit": "US$", "short": "goods_exports"},
+    "BM.GSR.GNFS.CD": {"name": "Imports of Goods and Services (BoP, current US$)", "category": "Trade", "unit": "US$", "short": "goods_imports"},
+    "NV.SRV.TOTL.ZS": {"name": "Services Value Added (% of GDP)", "category": "Trade", "unit": "%", "short": "services_value_added"},
 }
 
-# Pole grouping — used to render pole-specific dashboard pages (economy.html, health.html, ...)
-POLES = ["Economy", "Health", "Education", "Infrastructure"]
+# Pole grouping — the order here drives dashboards, exports and the API.
+POLES = [
+    "Economy",
+    "Health",
+    "Education",
+    "Infrastructure",
+    "Agriculture",
+    "Labour",
+    "Environment",
+    "Governance",
+    "Demography",
+    "Trade",
+]
 
 # Short code → indicator code mapping
 SHORT_TO_CODE = {v["short"]: k for k, v in INDICATORS.items()}
@@ -265,4 +327,52 @@ DQ_THRESHOLDS = {
     "IS.VEH.NVEH.P3": {"min": 0, "max": 1000},
     "IS.AIR.PSGR": {"min": 0, "max": 1e9},
     "SH.H2O.SMDW.ZS": {"min": 0, "max": 100},
+
+    # Agriculture
+    "AG.LND.AGRI.ZS": {"min": 0, "max": 100},
+    "AG.PRD.FOOD.XD": {"min": 0, "max": 1000},
+    "AG.YLD.CREL.KG": {"min": 0, "max": 100000},
+    "AG.CON.FERT.ZS": {"min": 0, "max": 5000},
+    "AG.LND.IRIG.AG.ZS": {"min": 0, "max": 100},
+    "NV.AGR.TOTL.ZS": {"min": 0, "max": 100},
+
+    # Labour
+    "SL.TLF.CACT.ZS": {"min": 0, "max": 100},
+    "SL.UEM.1524.ZS": {"min": 0, "max": 100},
+    "SL.EMP.TOTL.SP.ZS": {"min": 0, "max": 100},
+    "SL.AGR.EMPL.ZS": {"min": 0, "max": 100},
+    "SL.IND.EMPL.ZS": {"min": 0, "max": 100},
+    "SL.SRV.EMPL.ZS": {"min": 0, "max": 100},
+
+    # Environment
+    "EN.GHG.CO2.PC.CE.AR5": {"min": 0, "max": 100},
+    "EN.GHG.CO2.MT.CE.AR5": {"min": 0, "max": 10000},
+    "AG.LND.FRST.ZS": {"min": 0, "max": 100},
+    "ER.H2O.FWTL.ZS": {"min": 0, "max": 10000},
+    "EN.ATM.PM25.MC.M3": {"min": 0, "max": 500},
+    "EG.ELC.RNEW.ZS": {"min": 0, "max": 100},
+
+    # Governance
+    "IQ.CPA.PUBS.XQ": {"min": 1, "max": 6},
+    "IQ.CPA.PROP.XQ": {"min": 1, "max": 6},
+    "IQ.CPA.TRAN.XQ": {"min": 1, "max": 6},
+    "IQ.CPA.FINQ.XQ": {"min": 1, "max": 6},
+    "GC.TAX.TOTL.GD.ZS": {"min": 0, "max": 100},
+    "IC.BUS.NDNS.ZS": {"min": 0, "max": 500},
+
+    # Demography
+    "SP.POP.GROW": {"min": -10, "max": 15},
+    "SP.URB.TOTL.IN.ZS": {"min": 0, "max": 100},
+    "SP.POP.0014.TO.ZS": {"min": 0, "max": 60},
+    "SP.POP.65UP.TO.ZS": {"min": 0, "max": 50},
+    "SP.POP.DPND": {"min": 0, "max": 150},
+    "SP.DYN.CBRT.IN": {"min": 0, "max": 70},
+
+    # Trade
+    "NE.TRD.GNFS.ZS": {"min": 0, "max": 300},
+    "NV.IND.MANF.ZS": {"min": 0, "max": 100},
+    "NV.IND.TOTL.ZS": {"min": 0, "max": 100},
+    "BX.GSR.GNFS.CD": {"min": 0, "max": 1e12},
+    "BM.GSR.GNFS.CD": {"min": 0, "max": 1e12},
+    "NV.SRV.TOTL.ZS": {"min": 0, "max": 100},
 }

@@ -31,7 +31,7 @@ MAX_HISTORY_MESSAGES = 16
 MAX_TOKENS = 2200
 
 SYSTEM_PROMPT = """Tu es l'assistant IA d'OpenDataViz, l'observatoire des données \
-qui suit les indicateurs publiés du catalogue dans quatre pôles pour les pays \
+qui suit les indicateurs publiés du catalogue dans dix pôles pour les pays \
 africains. Les années disponibles dépendent des sources et des millésimes chargés ; les \
 projections sont calculées sur les cinq années suivant la dernière année du warehouse \
 et les outils ne renvoient à l'agent que les projections jugées fiables.

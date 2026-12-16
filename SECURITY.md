@@ -26,7 +26,7 @@ turn a public API into a cost or availability incident.
 | `POST /v1/copilot/ask` | 20/min | — | Deterministic graph, no LLM spend |
 | `POST /agent/chat` | 6/min · 40/h | ✅ browser origin or API key | `max_tokens=700`, body ≤ 64 KiB |
 | `GET /export/{indicator}` | 20/min | — | CSV/XLSX/DTA/SAV/Parquet |
-| `GET /export/bundle` | 6/min · 40/h | — | ≤ 60 indicators, ≤ 64 KiB body |
+| `GET /export/bundle` | 6/min · 40/h | - | ≤ 96 indicators, ≤ 64 KiB body |
 
 Quotas are enforced by `slowapi`. Every response carries `Retry-After` and a
 JSON `429` on exhaustion, never an HTML error page. The global default runs in

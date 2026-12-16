@@ -86,13 +86,20 @@ Fichiers publiés dans `public/data/` côté dashboard :
 
 | Fichier | Contenu |
 |---|---|
-| `indicators.json` | Catalogue groupé par pôle (88 indicateurs) |
+| `indicators.json` | Catalogue groupé par pôle (96 indicateurs WDI + séries secondaires) |
 | `country_profiles.json` | Profils pays : dernières valeurs, tendances, provenance |
 | `rankings.json` | Classements continentaux par indicateur |
 | `summary_stats.json` | Statistiques agrégées de la dernière coupe transversale |
 | `projections.json` | Projections ML et intervalles |
 | `quality_report.json` | Rapport de qualité (complétude, valeurs imputées, anomalies) |
 | `map-data.json` | Séries par pays pour la carte 3D |
+
+Les dix pôles publiés sont : Économie, Santé, Éducation, Infrastructure,
+Agriculture, Travail & emploi, Environnement, Gouvernance, Démographie et
+Commerce & industrie. L'ordre et les libellés vivent dans
+`pipeline/config.py` (`POLES`) ; le dashboard dérive ses sélecteurs et ses
+cartes directement de `indicators.json`, donc un nouveau pôle exporté par
+l'agent apparaît sans modification du site.
 
 ### Méthodes
 

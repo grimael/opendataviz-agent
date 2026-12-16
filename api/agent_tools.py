@@ -13,7 +13,7 @@ from pathlib import Path
 
 import duckdb
 
-from pipeline.config import DASHBOARD_DATA_DIR, POLES
+from pipeline.config import DASHBOARD_DATA_DIR, INDICATORS, POLES
 from pipeline.export import indicator_source
 
 from .intelligence import compute_country_intelligence
@@ -1161,10 +1161,10 @@ TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "list_indicators",
-            "description": "Liste les indicateurs disponibles (60 au total), optionnellement filtrés par pôle (Economy, Health, Education, Infrastructure).",
+            "description": f"Liste les indicateurs disponibles ({len(INDICATORS)} au total), optionnellement filtrés par pôle ({', '.join(POLES)}).",
             "parameters": {
                 "type": "object",
-                "properties": {"pole": {"type": "string", "description": "Economy, Health, Education ou Infrastructure"}},
+                "properties": {"pole": {"type": "string", "description": ", ".join(POLES)}},
             },
         },
     },
@@ -1362,7 +1362,7 @@ TOOL_SCHEMAS = [
                 "properties": {
                     "indicator": {"type": "string"},
                     "country": {"type": "string"},
-                    "pole": {"type": "string", "description": "Economy, Health, Education ou Infrastructure"},
+                    "pole": {"type": "string", "description": ", ".join(POLES)},
                 },
             },
         },

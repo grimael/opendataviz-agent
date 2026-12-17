@@ -8,7 +8,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from .config import DB_PATH, DQ_THRESHOLDS, INDICATORS
+from .config import DB_PATH, DQ_THRESHOLDS
 from .load import create_schema
 
 logger = logging.getLogger(__name__)
@@ -418,14 +418,14 @@ class Projector:
         if method != "auto" and method not in MODEL_NAMES:
             raise ValueError(f"Unknown projection method: {method!r}")
 
-        meta = INDICATORS[indicator_code]
+        meta = {"short": indicator_code}
         threshold = DQ_THRESHOLDS.get(indicator_code)
 
         conn = self._connect()
         try:
             indicator_row = conn.execute(
                 """
-                SELECT indicator_key
+                SELECT indicator_key, short_name
                 FROM dim_indicator
                 WHERE indicator_code = ?
                 """,
@@ -436,6 +436,7 @@ class Projector:
                     f"Indicator not loaded: {indicator_code}"
                 )
             indicator_key = int(indicator_row[0])
+            meta = {"short": indicator_row[1] or indicator_code}
 
             warehouse_row = conn.execute(
                 "SELECT MAX(year) FROM dim_date"
@@ -444,11 +445,6 @@ class Projector:
                 raise ValueError("dim_date is empty")
 
             warehouse_base_year = int(warehouse_row[0])
-            target_years = np.arange(
-                warehouse_base_year + 1,
-                warehouse_base_year + self.horizon + 1,
-                dtype=float,
-            )
             data = self._country_series(
                 conn,
                 indicator_code,
@@ -493,6 +489,17 @@ class Projector:
                     ):
                         skipped += 1
                         continue
+
+                    # Anchor the horizon on the series' own last observed year
+                    # (not on the warehouse's max year, which can be a forecast
+                    # year from another source): a series observed through 2025
+                    # must project 2026..2030, never jump straight to 2027+ and
+                    # leave a hole right after its last point.
+                    target_years = np.arange(
+                        base_year + 1,
+                        base_year + self.horizon + 1,
+                        dtype=float,
+                    )
 
                     errors = self._backtest(years, values)
                     selected_method = (
@@ -716,12 +723,38 @@ class Projector:
         method: str = "auto",
         codes: list[str] | None = None,
     ) -> list[ProjectionResult]:
-        """Project every configured indicator (or a subset via ``codes``)."""
+        """Project every indicator of the warehouse (or a subset via ``codes``).
+
+        Covers World Bank indicators and every secondary source synced into
+        dim_indicator. Indicators without any observed value are skipped.
+        """
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT di.indicator_code,
+                       COUNT(*) FILTER (
+                           WHERE COALESCE(f.is_imputed, FALSE) = FALSE
+                       ) AS observed_rows
+                FROM dim_indicator di
+                JOIN fact_indicators f ON f.indicator_key = di.indicator_key
+                WHERE f.value IS NOT NULL
+                GROUP BY di.indicator_code
+                ORDER BY di.indicator_code
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        observed_codes = [code for code, observed_rows in rows if observed_rows > 0]
+        if codes is None:
+            selected = observed_codes
+        else:
+            available = {code for code, _ in rows}
+            selected = [code for code in codes if code in available]
+
         results = []
-        selected = codes if codes is not None else list(INDICATORS)
         for code in selected:
-            if code not in INDICATORS:
-                continue
             started_at = monotonic()
             result = self.project_indicator(
                 code,

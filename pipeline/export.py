@@ -354,7 +354,7 @@ def _export_summary_stats(conn: duckdb.DuckDBPyConnection) -> None:
         "total_gdp": round(total_gdp, 0) if total_gdp else 0,
         "total_population": round(total_pop, 0) if total_pop else 0,
         "countries_tracked": len(AFRICAN_COUNTRIES),
-        "indicators_tracked": len(INDICATORS),
+        "indicators_tracked": len(summary),
     }
 
     path = DASHBOARD_DATA_DIR / "summary_stats.json"

@@ -54,7 +54,12 @@ def _seed_series(
             ],
         )
 
-    meta = INDICATORS[indicator_code]
+    meta = INDICATORS.get(indicator_code) or {
+        "name": indicator_code,
+        "category": "Economy",
+        "unit": "unit",
+        "short": indicator_code.lower(),
+    }
     conn.execute(
         """
         INSERT INTO dim_indicator (
@@ -329,6 +334,51 @@ def test_non_finite_series_is_skipped_and_next_country_continues(
         record.exc_info is not None
         for record in error_records
     )
+
+
+def test_horizon_is_anchored_on_series_base_year(tmp_path):
+    """A series ending before the warehouse max year projects from its own end.
+
+    The IMF WEO connector loads forecast rows up to 2026, so dim_date can end a
+    year or two after the last real observation. The horizon must start at
+    base_year + 1, never at warehouse_max + 1 (which left a hole in charts).
+    """
+    db_path = str(tmp_path / "anchored.duckdb")
+    _seed_series(
+        db_path,
+        GDP_CODE,
+        [1_000_000_000.0 + 50_000_000.0 * index for index in range(11)],  # 2014-2024
+        start_year=2014,
+        warehouse_end_year=2026,
+    )
+
+    Projector(db_path=db_path, horizon=5).project_indicator(GDP_CODE)
+
+    conn = duckdb.connect(db_path, read_only=True)
+    rows = conn.execute("SELECT year, base_year, is_reliable FROM projections ORDER BY year").fetchall()
+    conn.close()
+
+    assert [row[0] for row in rows] == [2025, 2026, 2027, 2028, 2029]
+    assert all(row[1] == 2024 for row in rows)
+    assert all(row[2] is True for row in rows)
+
+
+def test_run_all_covers_secondary_source_indicators(tmp_path):
+    """Non-World-Bank indicators (IMF, ILOSTAT, ...) are projected too."""
+    db_path = str(tmp_path / "secondary.duckdb")
+    _seed_series(
+        db_path,
+        "IMF_NGDPD",
+        [1_000_000_000.0 + 50_000_000.0 * index for index in range(12)],
+    )
+
+    results = Projector(db_path=db_path, horizon=5).run_all()
+
+    assert [r.indicator_code for r in results] == ["IMF_NGDPD"]
+    conn = duckdb.connect(db_path, read_only=True)
+    years = [row[0] for row in conn.execute("SELECT year FROM projections ORDER BY year").fetchall()]
+    conn.close()
+    assert years == [2012, 2013, 2014, 2015, 2016]
 
 
 def test_short_series_produces_no_rows(tmp_path):

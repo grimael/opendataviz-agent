@@ -103,11 +103,22 @@ l'agent apparaît sans modification du site.
 
 ### Méthodes
 
-- **Imputation** : KNN itérative par pôle, entraînée sur les observations réelles ;
-  chaque valeur imputée est marquée `is_imputed: true` et reste distinguable d'une
-  observation officielle dans l'API comme dans le dashboard.
-- **Projections** : régression par pays lorsque l'historique est suffisant,
-  sinon repli sur une tendance régionale, avec métriques d'erreur exposées.
+- **Imputation** : KNN par pôle (`KNNImputer`, k = 5, distance) entraînée sur les
+  observations réelles, pour **tous les indicateurs chargés** (Banque mondiale et
+  sources secondaires : FMI, UNICEF, OMS, ILOSTAT, UNESCO, FAOSTAT, UIT, BAD,
+  Comtrade). Sont comblées les lignes `NULL` déclarées par la source et les années
+  absentes entre la première observation d'un pays et la dernière année observée
+  de l'indicateur ; si aucune variable du pôle n'est disponible, repli sur
+  l'interpolation temporelle du pays (`*_time_interp`) puis sur la moyenne de
+  colonne (`*_mean_fallback`). Chaque valeur imputée est marquée
+  `is_imputed: true` avec sa méthode et reste distinguable d'une observation
+  officielle dans l'API comme dans le dashboard.
+- **Projections** : quatre modèles déterministes (naïve, dérive, linéaire, linéaire
+  amortie) en compétition par backtest roulant sur 3 origines, pour tous les
+  indicateurs observés (y compris secondaires). L'horizon de 5 ans démarre à
+  l'année suivant la dernière observation de chaque série (`base_year + 1`), avec
+  seuils de fiabilité (MASE ≤ 0,95, historique ≥ 10 ans, base ≤ 2 ans) et
+  d'enveloppe de plausibilité ×3 exposés dans la table `projections`.
 - **Qualité** : seuils de plausibilité par indicateur, détection d'aberrations et
   rapport de couverture publié avec chaque export.
 

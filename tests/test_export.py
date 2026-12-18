@@ -14,6 +14,44 @@ GDP_CODE = "NY.GDP.MKTP.CD"
 GDP_SHORT = INDICATORS[GDP_CODE]["short"]
 
 
+def test_export_guard_refuses_missing_expected_indicators(export_conn, monkeypatch):
+    """A partial warehouse must never be exported over the live dataset."""
+    monkeypatch.setattr(
+        export_module,
+        "expected_published_short_names",
+        lambda: {GDP_SHORT, "gdp_growth", "who_whosis_000001"},
+    )
+    with pytest.raises(RuntimeError, match="gdp_growth.*who_whosis_000001"):
+        export_module._ensure_catalog_complete(export_conn)
+
+    monkeypatch.setattr(
+        export_module,
+        "expected_published_short_names",
+        lambda: {GDP_SHORT},
+    )
+    export_module._ensure_catalog_complete(export_conn)
+
+
+def test_export_guard_ignores_null_only_indicators(export_conn, monkeypatch):
+    """An indicator with only NULL facts does not count as published."""
+    export_conn.execute("""
+        INSERT INTO dim_indicator
+            (indicator_key, indicator_code, indicator_name, category, unit, short_name)
+        VALUES (3, 'EMPTY', 'Empty indicator', 'Health', '%', 'empty_indicator')
+    """)
+    export_conn.execute(
+        "INSERT INTO fact_indicators (country_key, indicator_key, date_key, value) "
+        "VALUES (1, 3, 2024, NULL)"
+    )
+    monkeypatch.setattr(
+        export_module,
+        "expected_published_short_names",
+        lambda: {GDP_SHORT, "empty_indicator"},
+    )
+    with pytest.raises(RuntimeError, match="empty_indicator"):
+        export_module._ensure_catalog_complete(export_conn)
+
+
 def test_indicator_catalog_includes_secondary_source_with_data(export_conn, tmp_path, monkeypatch):
     monkeypatch.setattr(export_module, "DASHBOARD_DATA_DIR", tmp_path)
     export_conn.execute("""

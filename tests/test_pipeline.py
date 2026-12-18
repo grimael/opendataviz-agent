@@ -26,6 +26,20 @@ def test_config_has_96_indicators():
         assert count == expected, pole
 
 
+def test_config_has_complete_dashboard_indicator_contract():
+    """The published dataset must contain the 96 WB + 28 secondary indicators."""
+    from pipeline.config import (
+        INDICATORS,
+        PUBLISHED_SECONDARY_INDICATORS,
+        expected_published_short_names,
+    )
+
+    expected = expected_published_short_names()
+    assert len(INDICATORS) == 96
+    assert sum(len(codes) for codes in PUBLISHED_SECONDARY_INDICATORS.values()) == 28
+    assert len(expected) == 124
+
+
 def test_config_dq_thresholds_cover_all_indicators():
     """Every indicator must have a validity threshold for quality checks."""
     from pipeline.config import INDICATORS, DQ_THRESHOLDS

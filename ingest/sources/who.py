@@ -178,5 +178,5 @@ def who_observations_resource(
                 rows = parse_who_data(payload, code, meta.name, meta.unit)
                 if rows:
                     yield rows
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f"WHO extraction failed for {code}: {exc}") from exc

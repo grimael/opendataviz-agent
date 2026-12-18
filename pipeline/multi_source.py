@@ -7,6 +7,10 @@ from typing import Any
 
 import pyarrow as pa
 
+from .config import (
+    PUBLISHED_SECONDARY_INDICATORS,
+    secondary_short_name,
+)
 from .load import get_connection
 
 logger = logging.getLogger("opendataviz.multi_source")
@@ -40,8 +44,7 @@ def _collect_source_rows() -> list[dict[str, Any]]:
         from ingest.sources.comtrade import comtrade_observations_resource
         from ingest.sources.afdb import afdb_observations_resource
     except ImportError as exc:
-        logger.warning("Could not import ingest sources: %s", exc)
-        return all_rows
+        raise RuntimeError(f"Could not import ingest sources: {exc}") from exc
 
     extractors = [
         ("imf", lambda: imf_weo_resource(start_year=2000, end_year=2026)),
@@ -56,6 +59,7 @@ def _collect_source_rows() -> list[dict[str, Any]]:
     ]
 
     failures: list[tuple[str, Exception]] = []
+    seen: dict[str, set[str]] = {name: set() for name, _ in extractors}
     for name, fn in extractors:
         try:
             count = 0
@@ -63,21 +67,47 @@ def _collect_source_rows() -> list[dict[str, Any]]:
                 if isinstance(item, list):
                     all_rows.extend(item)
                     count += len(item)
+                    if name in seen:
+                        seen[name].update(
+                            secondary_short_name(row["source"], row["indicator_code"])
+                            for row in item
+                            if row.get("source") and row.get("indicator_code")
+                        )
                 elif isinstance(item, dict):
                     all_rows.append(item)
                     count += 1
+                    if name in seen and item.get("source") and item.get("indicator_code"):
+                        seen[name].add(
+                            secondary_short_name(item["source"], item["indicator_code"])
+                        )
             logger.info("Multi-source [%s]: collected %d rows", name, count)
         except Exception as exc:
-            logger.warning("Multi-source [%s] skipped due to error: %s", name, exc)
+            logger.warning("Multi-source [%s] failed: %s", name, exc)
             failures.append((name, exc))
 
-    if failures:
-        # Publishing without a whole source would silently drop its indicators
-        # from the dashboard (the warehouse is rebuilt from scratch on every
-        # run). Fail the run instead so the last complete dataset stays live.
-        details = "; ".join(f"{name}: {exc}" for name, exc in failures)
+    # A connector can "succeed" with fewer rows than its published contract
+    # (empty API response, partial page, silently skipped indicator). Treat
+    # missing expected indicators as a failure before touching the warehouse.
+    missing: list[str] = []
+    for source, codes in PUBLISHED_SECONDARY_INDICATORS.items():
+        for code in codes:
+            short = secondary_short_name(source, code)
+            if short not in seen.get(source, set()):
+                missing.append(short)
+
+    if failures or missing:
+        details = []
+        if failures:
+            details.append(
+                f"failed sources: "
+                + "; ".join(f"{name}: {exc}" for name, exc in failures)
+            )
+        if missing:
+            details.append(
+                f"missing indicators ({len(missing)}): " + ", ".join(sorted(missing))
+            )
         raise RuntimeError(
-            f"Multi-source extraction incomplete: {len(failures)} source(s) failed ({details})"
+            "Multi-source extraction incomplete: " + " | ".join(details)
         )
 
     return all_rows

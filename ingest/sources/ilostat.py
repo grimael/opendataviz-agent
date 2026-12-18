@@ -238,5 +238,5 @@ def ilostat_observations_resource(
                 rows = parse_ilostat_sdmx(payload, code, meta.name, meta.unit)
                 if rows:
                     yield rows
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f"ILOSTAT extraction failed for {code}: {exc}") from exc

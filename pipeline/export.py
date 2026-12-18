@@ -5,7 +5,10 @@ import duckdb
 import logging
 from typing import Any
 
-from .config import DB_PATH, DASHBOARD_DATA_DIR, INDICATORS, AFRICAN_COUNTRIES, POLES
+from .config import (
+    DB_PATH, DASHBOARD_DATA_DIR, INDICATORS, AFRICAN_COUNTRIES, POLES,
+    expected_published_short_names,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,10 +18,40 @@ def indicator_source(code: str) -> str:
     return "worldbank" if code in INDICATORS else code.split("_", 1)[0].lower()
 
 
+def _ensure_catalog_complete(conn: duckdb.DuckDBPyConnection) -> None:
+    """Abort before writing JSON when any expected indicator has no data.
+
+    Extraction already fails on source errors, but this last guard protects
+    against silent empty responses, import drift or manual ``export`` runs on a
+    partial warehouse. The workflow only publishes after this function passes,
+    so the live dataset is never replaced by an incomplete one.
+    """
+    present = {
+        row[0]
+        for row in conn.execute(
+            """
+            SELECT DISTINCT di.short_name
+            FROM dim_indicator di
+            WHERE EXISTS (
+                SELECT 1 FROM fact_indicators f
+                WHERE f.indicator_key = di.indicator_key AND f.value IS NOT NULL
+            )
+            """
+        ).fetchall()
+    }
+    missing = sorted(expected_published_short_names() - present)
+    if missing:
+        raise RuntimeError(
+            f"Refusing to export incomplete dataset: {len(missing)} expected "
+            f"indicator(s) missing from warehouse: {', '.join(missing)}"
+        )
+
+
 def export_all() -> None:
     """Export all dashboard data files."""
     conn = duckdb.connect(str(DB_PATH), read_only=True)
     try:
+        _ensure_catalog_complete(conn)
         _export_indicators_meta(conn)
         _export_country_profiles(conn)
         _export_rankings(conn)

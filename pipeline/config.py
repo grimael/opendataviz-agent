@@ -195,6 +195,48 @@ POLES = [
 # Short code → indicator code mapping
 SHORT_TO_CODE = {v["short"]: k for k, v in INDICATORS.items()}
 
+# Secondary-source indicators that must be present in every published dataset.
+# The connectors configure a few more codes that are not implemented by their
+# public helper (for example AfDB's AIDI/trade indices); those are intentionally
+# not part of the dashboard contract. Keeping the contract explicit lets the
+# pipeline refuse to publish a dataset where one of these silently disappeared.
+PUBLISHED_SECONDARY_INDICATORS = {
+    "imf": (
+        "NGDP_RPCH", "NGDPD", "NGDPDPC", "PCPIPCH", "LUR",
+        "GGXWDG_NGDP", "BCA_NGDPD",
+    ),
+    "unicef": ("CME_MRY0T4", "CME_MRY0", "NT_SNT_ST_MOD", "WS_PPL_W-SM"),
+    "ilostat": (
+        "UNE_DEAP_SEX_AGE_RT", "EMP_TEMP_SEX_AGE_STE_NB",
+        "EAP_DWAP_SEX_AGE_RT", "YTH_NEET_SEX_RT",
+    ),
+    "faostat": ("FS",),
+    "who": (
+        "WHOSIS_000001", "MALARIA_EST_DEATHS",
+        "HIV_0000000001", "GHED_CHE_GDP_SHA2011",
+    ),
+    "itu": ("INT_USERS", "BBD_SUB"),
+    "unesco": ("LR_AG15T24", "NER_1"),
+    "comtrade": ("TOTAL_EXPORT", "TOTAL_IMPORT", "TRADE_BALANCE"),
+    "afdb": ("IATI_ACTIVITY_STARTS",),
+}
+
+
+def secondary_short_name(source: str, code: str) -> str:
+    """Return the exported short_name of a secondary-source indicator."""
+    return f"{source.lower()}_{code.lower()}"
+
+
+def expected_published_short_names() -> set[str]:
+    """All indicator short names the dashboard dataset must contain."""
+    expected = {meta["short"] for meta in INDICATORS.values()}
+    expected.update(
+        secondary_short_name(source, code)
+        for source, codes in PUBLISHED_SECONDARY_INDICATORS.items()
+        for code in codes
+    )
+    return expected
+
 # --- African Countries ---
 # Sub-Saharan Africa (SSF) + North Africa
 # We fetch by region SSF plus individual North African countries

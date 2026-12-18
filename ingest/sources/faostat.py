@@ -211,5 +211,5 @@ def faostat_observations_resource(
                 rows = parse_faostat_data(payload, code, meta.name, meta.unit)
                 if rows:
                     yield rows
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f"FAOSTAT extraction failed for {code}: {exc}") from exc

@@ -99,7 +99,7 @@ def _collect_source_rows() -> list[dict[str, Any]]:
         details = []
         if failures:
             details.append(
-                f"failed sources: "
+                "failed sources: "
                 + "; ".join(f"{name}: {exc}" for name, exc in failures)
             )
         if missing:

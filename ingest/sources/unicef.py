@@ -90,7 +90,7 @@ def _fetch_sdmx_json(
 ) -> dict[str, Any]:
     """Fetch SDMX-JSON with exponential backoff on HTTP/transport errors."""
     owns_client = client is None
-    http = client or httpx.Client(timeout=45.0)
+    http = client or httpx.Client(timeout=90.0)
     try:
         last_error: Exception | None = None
         for attempt in range(1, _MAX_RETRIES + 1):

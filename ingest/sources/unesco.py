@@ -60,7 +60,7 @@ def _fetch_unesco_json(
 ) -> dict[str, Any]:
     """Fetch JSON from the UNESCO UIS Data Browser API."""
     owns_client = client is None
-    http = client or httpx.Client(timeout=45.0)
+    http = client or httpx.Client(timeout=90.0)
     headers = {"Accept": "application/json"}
     try:
         last_error: Exception | None = None

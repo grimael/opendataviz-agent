@@ -34,6 +34,7 @@ jobs:
       # dashboard repository. The warehouse stays here: both projects read the
       # same base, so the numbers can never drift between them.
       - name: Run ETL Pipeline
+        timeout-minutes: 45
         env:
           DASHBOARD_DATA_DIR: ${{ github.workspace }}/export
         run: python -m pipeline.main all

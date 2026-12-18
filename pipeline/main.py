@@ -33,9 +33,10 @@ def run_pipeline() -> None:
     
     start = time.time()
     
-    # Extract
+    # Extract. Strict mode aborts the run when any World Bank indicator could
+    # not be downloaded, so a partial dataset is never published.
     console.print("\n[bold cyan]Step 1/3:[/] Extracting from World Bank API...")
-    raw_records = extract_all()
+    raw_records = extract_all(strict=True)
     if not raw_records:
         console.print("[bold red]No records extracted! Aborting.[/]")
         sys.exit(1)
@@ -188,7 +189,7 @@ def run_backfill() -> None:
         )
     )
     start = time.time()
-    raw_records = extract_all(codes=codes)
+    raw_records = extract_all(codes=codes, strict=True)
     if not raw_records:
         console.print("[bold red]No records extracted![/]")
         sys.exit(1)
@@ -208,7 +209,7 @@ def main() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else "all"
     
     if command == "extract":
-        raw = extract_all()
+        raw = extract_all(strict=True)
         console.print(f"Extracted {len(raw)} records")
     elif command == "backfill":
         run_backfill()

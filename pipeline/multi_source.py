@@ -55,6 +55,7 @@ def _collect_source_rows() -> list[dict[str, Any]]:
         ("afdb", afdb_observations_resource),
     ]
 
+    failures: list[tuple[str, Exception]] = []
     for name, fn in extractors:
         try:
             count = 0
@@ -68,6 +69,16 @@ def _collect_source_rows() -> list[dict[str, Any]]:
             logger.info("Multi-source [%s]: collected %d rows", name, count)
         except Exception as exc:
             logger.warning("Multi-source [%s] skipped due to error: %s", name, exc)
+            failures.append((name, exc))
+
+    if failures:
+        # Publishing without a whole source would silently drop its indicators
+        # from the dashboard (the warehouse is rebuilt from scratch on every
+        # run). Fail the run instead so the last complete dataset stays live.
+        details = "; ".join(f"{name}: {exc}" for name, exc in failures)
+        raise RuntimeError(
+            f"Multi-source extraction incomplete: {len(failures)} source(s) failed ({details})"
+        )
 
     return all_rows
 

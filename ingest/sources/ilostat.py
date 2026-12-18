@@ -90,7 +90,7 @@ def _fetch_sdmx_json(
 ) -> dict[str, Any]:
     """Fetch SDMX-JSON with backoff."""
     owns_client = client is None
-    http = client or httpx.Client(timeout=45.0)
+    http = client or httpx.Client(timeout=90.0)
     headers = {"Accept": "application/vnd.sdmx.data+json;version=1.0.0-wd"}
     try:
         last_error: Exception | None = None

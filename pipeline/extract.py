@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Iterable
 
 import httpx
+import random
 import time
 import logging
 
@@ -17,10 +18,17 @@ logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 3
 BASE_DELAY = 2  # seconds
-# The World Bank API occasionally stalls for a minute on a single indicator.
-# Give up sooner and retry in a fresh connection instead of waiting forever.
-REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
-DEFAULT_MAX_WORKERS = 6
+# The World Bank API routinely takes 20-60s per full indicator request and can
+# spike beyond that. A 30s timeout made most requests fail during slow periods;
+# keep a generous read timeout and retry slowly instead.
+REQUEST_TIMEOUT = httpx.Timeout(90.0, connect=15.0)
+# Fewer parallel requests reduce pressure on the World Bank API, which in turn
+# shortens each response instead of making all workers time out together.
+DEFAULT_MAX_WORKERS = 4
+
+
+class WorldBankFetchError(RuntimeError):
+    """Raised when a World Bank API request still fails after all retries."""
 
 
 def _build_url(
@@ -37,8 +45,13 @@ def _build_url(
 
 
 def _fetch_with_retry(client: httpx.Client, url: str) -> list[dict[str, Any]]:
-    """Fetch a URL with exponential backoff retries."""
-    for attempt in range(MAX_RETRIES):
+    """Fetch a URL with exponential backoff retries.
+
+    Raises ``WorldBankFetchError`` when every attempt fails so callers can
+    distinguish an outage from a valid empty response.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, MAX_RETRIES + 1):
         try:
             resp = client.get(url, timeout=REQUEST_TIMEOUT)
             resp.raise_for_status()
@@ -49,18 +62,18 @@ def _fetch_with_retry(client: httpx.Client, url: str) -> list[dict[str, Any]]:
             # Sometimes returns a dict with an error message
             logger.warning(f"Unexpected response format: {str(data)[:200]}")
             return []
-        except (
-            httpx.HTTPStatusError,
-            httpx.ReadTimeout,
-            httpx.ConnectTimeout,
-            httpx.ConnectError,
-            httpx.RemoteProtocolError,
-        ) as e:
-            delay = BASE_DELAY * (2 ** attempt)
-            logger.warning(f"Attempt {attempt + 1}/{MAX_RETRIES} failed: {e}. Retrying in {delay}s...")
+        except (httpx.HTTPError, ValueError) as e:
+            last_error = e
+            if attempt >= MAX_RETRIES:
+                break
+            delay = BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 1.5)
+            logger.warning(
+                f"Attempt {attempt}/{MAX_RETRIES} failed: {e}. Retrying in {delay:.1f}s..."
+            )
             time.sleep(delay)
-    logger.error(f"All {MAX_RETRIES} attempts failed for {url[:100]}")
-    return []
+    message = f"All {MAX_RETRIES} attempts failed for {url[:160]}: {last_error}"
+    logger.error(message)
+    raise WorldBankFetchError(message) from last_error
 
 
 def _fetch_indicator(
@@ -84,6 +97,7 @@ def extract_all(
     codes: Iterable[str] | None = None,
     max_workers: int = DEFAULT_MAX_WORKERS,
     date_range: str | None = None,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """Extract indicators for all African countries, in parallel.
 
@@ -93,6 +107,8 @@ def extract_all(
 
     ``codes`` restricts the extraction to a subset of configured indicators
     (useful to backfill newly added poles without re-downloading everything).
+    With ``strict=True`` an incomplete extraction raises instead of returning a
+    partial dataset that would silently overwrite the published data.
     """
     if codes is None:
         selected = list(INDICATORS.items())
@@ -105,6 +121,7 @@ def extract_all(
         "Extracting %s indicators with %s workers...", len(selected), max_workers
     )
     all_records: list[dict[str, Any]] = []
+    failed_codes: list[str] = []
     workers = max(1, min(max_workers, len(selected)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
@@ -115,10 +132,25 @@ def extract_all(
             code = futures[future]
             try:
                 all_records.extend(future.result())
-            except Exception:  # noqa: BLE001 - one bad indicator must not stop the run
+            except Exception:  # noqa: BLE001 - collect every failure for a clear report
+                failed_codes.append(code)
                 logger.exception("Extraction failed for %s", code)
 
-    logger.info(f"Total extracted: {len(all_records)} records")
+    logger.info(
+        "Total extracted: %s records (%s/%s indicators succeeded)",
+        len(all_records),
+        len(selected) - len(failed_codes),
+        len(selected),
+    )
+    if failed_codes:
+        failed_codes.sort()
+        message = (
+            f"World Bank extraction incomplete: {len(failed_codes)}/{len(selected)} "
+            f"indicators failed ({', '.join(failed_codes)})"
+        )
+        if strict:
+            raise WorldBankFetchError(message)
+        logger.error(message)
     return all_records
 
 

@@ -60,7 +60,7 @@ def _fetch_who_json(
 ) -> dict[str, Any]:
     """Fetch OData/JSON from WHO GHO with retry logic."""
     owns_client = client is None
-    http = client or httpx.Client(timeout=45.0)
+    http = client or httpx.Client(timeout=90.0)
     try:
         last_error: Exception | None = None
         for attempt in range(1, _MAX_RETRIES + 1):

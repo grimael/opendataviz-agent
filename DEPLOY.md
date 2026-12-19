@@ -35,7 +35,7 @@ Variables d'environnement :
 | `GROQ_API_KEY` | ta clé Groq (ou vide si Gemini seul) |
 | `GEMINI_API_KEY` | ta clé Gemini (ou vide si Groq seul) |
 | `LLM_PROVIDER` | `groq` ou `gemini` |
-| `ALLOWED_ORIGINS` | l'URL du dashboard, ex. `https://opendataviz-dashboard.onrender.com` |
+| `ALLOWED_ORIGINS` | l'URL du dashboard, ex. `https://opendataviz.onrender.com` (site en ligne) |
 
 Le build installe les dépendances puis exécute `python -m pipeline.main all` :
 collecte des sources, imputation, projections, export. Compte plusieurs minutes

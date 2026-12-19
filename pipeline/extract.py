@@ -16,12 +16,13 @@ from .config import (
 
 logger = logging.getLogger(__name__)
 
-MAX_RETRIES = 3
+MAX_RETRIES = 5
 BASE_DELAY = 2  # seconds
+MAX_RETRY_DELAY = 30  # cap so a single flaky request cannot stall the run for long
 # The World Bank API routinely takes 20-60s per full indicator request and can
 # spike beyond that. A 30s timeout made most requests fail during slow periods;
 # keep a generous read timeout and retry slowly instead.
-REQUEST_TIMEOUT = httpx.Timeout(90.0, connect=15.0)
+REQUEST_TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 # Fewer parallel requests reduce pressure on the World Bank API, which in turn
 # shortens each response instead of making all workers time out together.
 DEFAULT_MAX_WORKERS = 4
@@ -66,7 +67,10 @@ def _fetch_with_retry(client: httpx.Client, url: str) -> list[dict[str, Any]]:
             last_error = e
             if attempt >= MAX_RETRIES:
                 break
-            delay = BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 1.5)
+            delay = min(
+                MAX_RETRY_DELAY,
+                BASE_DELAY * (2 ** (attempt - 1)) + random.uniform(0, 1.5),
+            )
             logger.warning(
                 f"Attempt {attempt}/{MAX_RETRIES} failed: {e}. Retrying in {delay:.1f}s..."
             )

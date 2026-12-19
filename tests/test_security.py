@@ -157,7 +157,7 @@ def test_site_origin_guard_can_be_disabled(monkeypatch):
 
 def test_wildcard_cors_is_refused_by_default(monkeypatch):
     monkeypatch.setenv("ALLOWED_ORIGINS", "*")
-    assert security.allowed_origins() == ["https://opendataviz-dashboard.onrender.com"]
+    assert security.allowed_origins() == ["https://opendataviz.onrender.com"]
 
 
 def test_csv_formula_injection_is_neutralised():

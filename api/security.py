@@ -27,9 +27,13 @@ logger = logging.getLogger(__name__)
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 DEFAULT_ALLOWED_ORIGINS = (
+    "https://opendataviz.onrender.com,"
     "https://opendataviz-dashboard.onrender.com,"
     "http://localhost:4321,http://127.0.0.1:4321"
 )
+# Origin of the live dashboard: used by the /agent/chat site guard and as the
+# last-resort CORS fallback when the configured allow-list is empty.
+LIVE_DASHBOARD_ORIGIN = "https://opendataviz.onrender.com"
 
 # Minimum length for a configured key. Short keys are rejected at load time so
 # a typo cannot silently turn into a guessable bearer token.
@@ -65,7 +69,7 @@ def allowed_origins() -> list[str]:
             "ALLOWED_ORIGINS contained '*'; dropping it. Set explicit origins instead."
         )
         origins = [o for o in origins if o != "*"]
-    return origins or ["https://opendataviz-dashboard.onrender.com"]
+    return origins or [LIVE_DASHBOARD_ORIGIN]
 
 
 _IP_RE = re.compile(r"^[0-9a-fA-F:.]{3,45}$")

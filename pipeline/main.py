@@ -222,7 +222,12 @@ def main() -> None:
     elif command == "quality":
         run_quality()
     elif command == "export":
-        run_export()
+        # Always refresh the quality report alongside the dashboard JSON:
+        # health.last_quality_score and the agent's get_data_quality tool read
+        # it from DASHBOARD_DATA_DIR, so an export without it would silently
+        # leave both blank until the next full `all` run.
+        report = run_quality()
+        run_export(report)
     elif command == "all":
         run_pipeline()
         run_imputation()
@@ -231,7 +236,7 @@ def main() -> None:
         run_export(report)
     else:
         console.print(f"[red]Unknown command: {command}[/]")
-        console.print("Usage: python -m pipeline.main [all|pipeline|impute|project|quality|export]")
+        console.print("Usage: python -m pipeline.main [all|pipeline|backfill|impute|project|quality|export]")
         sys.exit(1)
 
 

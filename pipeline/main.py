@@ -14,8 +14,8 @@ from .load import load_all
 from .imputation import DataImputer
 from .projection import Projector
 from .quality import run_quality_checks
-from .export import export_all, export_quality_report
-from .config import INDICATORS, DB_PATH
+from .export import export_all, publish_snapshot
+from .config import INDICATORS, DB_PATH, DASHBOARD_DATA_DIR
 
 console = Console()
 
@@ -137,12 +137,17 @@ def run_quality() -> dict:
 
 
 def run_export(quality_report: dict | None = None) -> None:
-    """Export data for dashboard."""
+    """Export data for dashboard as one atomic, versioned snapshot."""
     console.print(Panel("📊 [bold blue]Exporting Dashboard Data[/]", expand=False))
-    export_all()
-    if quality_report:
-        export_quality_report(quality_report)
-    console.print("[bold green]✅ Dashboard data exported[/]")
+    if quality_report is None:
+        export_all()
+        console.print("[bold green]✅ Dashboard data exported (legacy direct mode)[/]")
+        return
+    manifest = publish_snapshot(quality_report)
+    console.print(
+        "[bold green]✅ Dashboard data published as snapshot "
+        f"{manifest['version']} ({manifest['sha256']['duckdb'][:12]})[/]"
+    )
 
 
 def missing_indicator_codes() -> list[str]:
@@ -228,6 +233,26 @@ def main() -> None:
         # leave both blank until the next full `all` run.
         report = run_quality()
         run_export(report)
+    elif command == "snapshots":
+        from . import snapshots
+        snapshots.cli(["list"])
+    elif command == "rollback":
+        if len(sys.argv) < 3:
+            console.print("[red]Usage: python -m pipeline.main rollback <version>[/]")
+            sys.exit(1)
+        from . import snapshots
+        try:
+            manifest = snapshots.rollback_snapshot(
+                sys.argv[2],
+                export_dir=DASHBOARD_DATA_DIR,
+            )
+        except snapshots.SnapshotError as exc:
+            console.print(f"[red]Rollback refused: {exc}[/]")
+            sys.exit(1)
+        console.print(
+            f"[bold green]✅ Rolled back to snapshot {manifest['version']} "
+            f"({manifest['sha256']['duckdb'][:12]})[/]"
+        )
     elif command == "all":
         run_pipeline()
         run_imputation()
@@ -236,7 +261,10 @@ def main() -> None:
         run_export(report)
     else:
         console.print(f"[red]Unknown command: {command}[/]")
-        console.print("Usage: python -m pipeline.main [all|pipeline|backfill|impute|project|quality|export]")
+        console.print(
+            "Usage: python -m pipeline.main "
+            "[all|pipeline|backfill|impute|project|quality|export|snapshots|rollback <version>]"
+        )
         sys.exit(1)
 
 

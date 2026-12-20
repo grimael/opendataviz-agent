@@ -1,0 +1,140 @@
+/* Design tokens — OpenDataViz Agent.
+   Light and dark palettes are checked for WCAG 2.2 AA contrast on their
+   respective backgrounds: body text >= 7:1, muted text >= 4.6:1,
+   primary buttons >= 5.8:1, status chips >= 4.7:1. */
+
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --font-sans: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --leading-tight: 1.25;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7;
+
+  /* Spacing (4px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+
+  /* Layout */
+  --sidebar-width: 280px;
+  --insights-width: 440px;
+  --topbar-height: 56px;
+
+  /* Light palette */
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --surface-2: #eaeff4;
+  --surface-3: #dfe7ee;
+  --border: #c3cfda;
+  --border-strong: #8496a8;
+  --text: #0b1220;
+  --text-muted: #46566a;
+  --text-inverse: #ffffff;
+  --accent: #0b5d4f;
+  --accent-hover: #084a3f;
+  --accent-soft: #d7efe9;
+  --accent-ink: #064a3f;
+  --accent-contrast: #ffffff;
+  --focus-ring: #1d4ed8;
+  --focus-offset: #ffffff;
+  --danger: #b42318;
+  --danger-hover: #912018;
+  --danger-soft: #fde4e1;
+  --danger-ink: #7a1a12;
+  --warn: #9a3412;
+  --warn-soft: #ffedd5;
+  --warn-border: #c2410c;
+  --warn-ink: #6b2408;
+  --ok: #047857;
+  --ok-soft: #d9f5ea;
+  --ok-ink: #045c44;
+  --info: #1d4ed8;
+  --info-soft: #dbeafe;
+  --info-ink: #1e3a8a;
+  --user-bubble: #0b5d4f;
+  --user-bubble-text: #ffffff;
+  --assistant-bubble: #ffffff;
+  --code-bg: #e8eef4;
+  --code-text: #0b1220;
+  --brand-mark-fg: #ffffff;
+  --backdrop: rgba(11, 18, 32, 0.55);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 22px 60px rgba(15, 23, 42, 0.28);
+  --spinner-track: #c3cfda;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0b1117;
+  --surface: #121a22;
+  --surface-2: #1a2530;
+  --surface-3: #243341;
+  --border: #2f4050;
+  --border-strong: #5b7186;
+  --text: #e8eef4;
+  --text-muted: #a6b7c6;
+  --text-inverse: #0b1117;
+  --accent: #5eead4;
+  --accent-hover: #99f6e4;
+  --accent-soft: #123a37;
+  --accent-ink: #b8f5ea;
+  --accent-contrast: #042f2e;
+  --focus-ring: #93c5fd;
+  --focus-offset: #0b1117;
+  --danger: #f87171;
+  --danger-hover: #fca5a5;
+  --danger-soft: #3a1518;
+  --danger-ink: #fecaca;
+  --warn: #fb923c;
+  --warn-soft: #3a2312;
+  --warn-border: #fb923c;
+  --warn-ink: #fed7aa;
+  --ok: #34d399;
+  --ok-soft: #0f3329;
+  --ok-ink: #a7f3d0;
+  --info: #93c5fd;
+  --info-soft: #16263f;
+  --info-ink: #bfdbfe;
+  --user-bubble: #123a37;
+  --user-bubble-text: #e8fbf7;
+  --assistant-bubble: #121a22;
+  --code-bg: #1e2c39;
+  --code-text: #e8eef4;
+  --brand-mark-fg: #042f2e;
+  --backdrop: rgba(2, 6, 12, 0.72);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --spinner-track: #2f4050;
+}

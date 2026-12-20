@@ -1,10 +1,14 @@
 """Export DuckDB data to JSON files for the static dashboard."""
 
 import json
-import duckdb
 import logging
+import shutil
+from pathlib import Path
 from typing import Any
 
+import duckdb
+
+from . import snapshots
 from .config import (
     DB_PATH, DASHBOARD_DATA_DIR, INDICATORS, AFRICAN_COUNTRIES, POLES,
     expected_published_short_names,
@@ -47,8 +51,20 @@ def _ensure_catalog_complete(conn: duckdb.DuckDBPyConnection) -> None:
         )
 
 
+def _export_dir(target_dir: Path | str | None) -> Path:
+    """Return the explicit export directory or the configured default."""
+    if target_dir is not None:
+        return Path(target_dir)
+    return Path(DASHBOARD_DATA_DIR)
+
+
 def export_all() -> None:
-    """Export all dashboard data files."""
+    """Write the five dashboard data files (legacy direct mode).
+
+    The CLI publishes through ``publish_snapshot`` so the warehouse and all six
+    JSON files are committed as one versioned snapshot. This helper remains for
+    direct callers and existing tests.
+    """
     conn = duckdb.connect(str(DB_PATH), read_only=True)
     try:
         _ensure_catalog_complete(conn)
@@ -62,7 +78,62 @@ def export_all() -> None:
         conn.close()
 
 
-def _export_indicators_meta(conn: duckdb.DuckDBPyConnection) -> None:
+def publish_snapshot(
+    quality_report: dict,
+    *,
+    db_path: Path | str | None = None,
+    export_dir: Path | str | None = None,
+    snapshot_root: Path | str | None = None,
+    retention: int | None = None,
+) -> dict:
+    """Publish the warehouse and six JSON files as one atomic snapshot.
+
+    Export files are written into a hidden staging snapshot. Only after the
+    catalog guard, all exports, the quality report and checksums succeed is the
+    snapshot renamed into place; the live exports and ``current.json`` pointer
+    are then switched atomically with restoration on error.
+    """
+    db_path = Path(db_path) if db_path is not None else Path(DB_PATH)
+    export_dir = Path(export_dir) if export_dir is not None else Path(DASHBOARD_DATA_DIR)
+    root = Path(snapshot_root) if snapshot_root is not None else snapshots.get_snapshot_root()
+    version, generated_at = snapshots.new_snapshot_identity(root)
+    builder = snapshots.SnapshotBuilder(root, version, generated_at)
+    try:
+        conn = duckdb.connect(str(db_path), read_only=True)
+        try:
+            _ensure_catalog_complete(conn)
+            _export_indicators_meta(conn, builder.exports_dir)
+            _export_country_profiles(conn, builder.exports_dir)
+            _export_rankings(conn, builder.exports_dir)
+            _export_summary_stats(conn, builder.exports_dir)
+            _export_projections(conn, builder.exports_dir)
+        finally:
+            conn.close()
+        export_quality_report(quality_report, builder.exports_dir)
+        shutil.copy2(db_path, builder.warehouse_file)
+        builder.finalize_candidate(quality_report)
+    except Exception as exc:
+        builder.abort(exc, quality_report=quality_report)
+        raise
+    manifest = snapshots.publish_snapshot_candidate(
+        root,
+        version,
+        export_dir,
+        retention=retention,
+    )
+    logger.info(
+        "Published snapshot %s (%s) to %s",
+        version,
+        manifest["sha256"]["duckdb"][:12],
+        export_dir,
+    )
+    return manifest
+
+
+def _export_indicators_meta(
+    conn: duckdb.DuckDBPyConnection,
+    target_dir: Path | str | None = None,
+) -> None:
     """Export indicator catalog grouped by pole — lets the dashboard build
     dropdowns/optgroups dynamically instead of hardcoding indicator lists in
     HTML (which is how the map/compare/rankings selectors ended up only
@@ -87,13 +158,16 @@ def _export_indicators_meta(conn: duckdb.DuckDBPyConnection) -> None:
     for pole in grouped:
         grouped[pole].sort(key=lambda i: i["name"])
 
-    path = DASHBOARD_DATA_DIR / "indicators.json"
-    with open(path, "w") as f:
+    path = _export_dir(target_dir) / "indicators.json"
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(grouped, f, indent=2)
     logger.info("Exported indicator catalog (%d indicators, %d poles)", len(rows), len(POLES))
 
 
-def export_quality_report(report: dict) -> None:
+def export_quality_report(
+    report: dict,
+    target_dir: Path | str | None = None,
+) -> None:
     """Write a compact quality report without country-level detail."""
 
     def without_country_details(value: Any) -> Any:
@@ -112,12 +186,15 @@ def export_quality_report(report: dict) -> None:
         return value
 
     exported_report = without_country_details(report)
-    path = DASHBOARD_DATA_DIR / "quality_report.json"
-    with open(path, "w") as f:
+    path = _export_dir(target_dir) / "quality_report.json"
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(exported_report, f, indent=2, default=str)
     logger.info(f"Quality report exported to {path}")
 
-def _export_country_profiles(conn: duckdb.DuckDBPyConnection) -> None:
+def _export_country_profiles(
+    conn: duckdb.DuckDBPyConnection,
+    target_dir: Path | str | None = None,
+) -> None:
     """Export comprehensive country profiles with latest values and trends."""
     profiles: dict[str, dict] = {}
     
@@ -181,8 +258,8 @@ def _export_country_profiles(conn: duckdb.DuckDBPyConnection) -> None:
                 profile["latest"][short_name] = trend[-1]["value"]
                 profile["latest_is_imputed"][short_name] = trend[-1]["is_imputed"]
     
-    path = DASHBOARD_DATA_DIR / "country_profiles.json"
-    with open(path, "w") as f:
+    path = _export_dir(target_dir) / "country_profiles.json"
+    with open(path, "w", encoding="utf-8") as f:
         # No indent: with dozens of indicators x 54 countries x 25 years,
         # pretty-printing roughly triples this file's size for a payload
         # nothing renders as text.
@@ -190,7 +267,10 @@ def _export_country_profiles(conn: duckdb.DuckDBPyConnection) -> None:
     logger.info(f"Exported {len(profiles)} country profiles")
 
 
-def _export_rankings(conn: duckdb.DuckDBPyConnection) -> None:
+def _export_rankings(
+    conn: duckdb.DuckDBPyConnection,
+    target_dir: Path | str | None = None,
+) -> None:
     """Export country rankings using each country's latest non-null point."""
     rankings: dict[str, list[dict]] = {}
 
@@ -256,12 +336,15 @@ def _export_rankings(conn: duckdb.DuckDBPyConnection) -> None:
 
         rankings[short] = ranked
 
-    path = DASHBOARD_DATA_DIR / "rankings.json"
-    with open(path, "w") as f:
+    path = _export_dir(target_dir) / "rankings.json"
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(rankings, f, separators=(",", ":"))
     logger.info(f"Exported rankings for {len(rankings)} indicators")
 
-def _export_summary_stats(conn: duckdb.DuckDBPyConnection) -> None:
+def _export_summary_stats(
+    conn: duckdb.DuckDBPyConnection,
+    target_dir: Path | str | None = None,
+) -> None:
     """Export aggregate statistics for each indicator's latest cross-section."""
     summary: dict[str, dict] = {}
 
@@ -390,12 +473,15 @@ def _export_summary_stats(conn: duckdb.DuckDBPyConnection) -> None:
         "indicators_tracked": len(summary),
     }
 
-    path = DASHBOARD_DATA_DIR / "summary_stats.json"
-    with open(path, "w") as f:
+    path = _export_dir(target_dir) / "summary_stats.json"
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
     logger.info("Exported summary statistics")
 
-def _export_projections(conn: duckdb.DuckDBPyConnection) -> None:
+def _export_projections(
+    conn: duckdb.DuckDBPyConnection,
+    target_dir: Path | str | None = None,
+) -> None:
     """Export forecast metadata used by the dashboard.
 
     Intervals remain available only in DuckDB and the API.
@@ -464,8 +550,8 @@ def _export_projections(conn: duckdb.DuckDBPyConnection) -> None:
             "base_year": base_year,
         })
 
-    path = DASHBOARD_DATA_DIR / "projections.json"
-    with open(path, "w") as output:
+    path = _export_dir(target_dir) / "projections.json"
+    with open(path, "w", encoding="utf-8") as output:
         json.dump(
             by_country,
             output,

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-ssr/
+test-results/
+playwright-report/
+e2e/
+tests/
+.env
+.env.*
+!.env.example
+*.local
+*.log
+Dockerfile
+.dockerignore

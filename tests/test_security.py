@@ -32,6 +32,18 @@ def _reset_caches(monkeypatch):
         cache.cache_clear()
 
 
+def test_default_origins_include_dashboard_and_frontend_dev(monkeypatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    monkeypatch.delenv("ALLOW_WILDCARD_CORS", raising=False)
+    security.allowed_origins.cache_clear()
+    origins = security.allowed_origins()
+    assert "https://opendataviz.onrender.com" in origins
+    assert "http://localhost:4321" in origins
+    assert "http://localhost:5173" in origins
+    assert "http://127.0.0.1:5173" in origins
+    assert "*" not in origins
+
+
 def make_request(headers=None, client=("203.0.113.9", 5000)):
     raw_headers = [
         (key.lower().encode("latin-1"), value.encode("latin-1"))

@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from ..db import get_connection
 from ..limiter import limiter
+from ..security import require_scope
 from ..utils import resolve_indicator_code
 
 router = APIRouter(tags=["export"])
@@ -41,7 +42,7 @@ def _sanitize_rows(rows: list[tuple], columns: list[str]) -> list[tuple]:
 
 
 
-@router.get("/export/bundle")
+@router.get("/export/bundle", dependencies=[Depends(require_scope("export"))])
 @limiter.limit("6/minute;40/hour")
 def export_bundle(
     request: Request,
@@ -115,7 +116,7 @@ def export_bundle(
     return StreamingResponse(iter([buf.getvalue()]), media_type=media_type, headers=headers)
 
 
-@router.get("/export/{indicator_code}")
+@router.get("/export/{indicator_code}", dependencies=[Depends(require_scope("export"))])
 @limiter.limit("20/minute")
 def export_indicator(
     request: Request,

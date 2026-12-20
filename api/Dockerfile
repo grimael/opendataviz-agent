@@ -16,6 +16,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=app:app pipeline/ pipeline/
 COPY --chown=app:app ingest/ ingest/
+COPY --chown=app:app semantic/ semantic/
+COPY --chown=app:app analytics/ analytics/
+COPY --chown=app:app visualization/ visualization/
+COPY --chown=app:app agent/ agent/
 COPY --chown=app:app api/ api/
 
 # Documentation corpus for the agent's retrieval tool (api/knowledge.py).

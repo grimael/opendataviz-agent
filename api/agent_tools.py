@@ -8,7 +8,7 @@ always traceable back to observed / imputed / projected.
 
 import json
 import logging
-import statistics
+import time
 from pathlib import Path
 
 import duckdb
@@ -16,9 +16,56 @@ import duckdb
 from pipeline.config import DASHBOARD_DATA_DIR, INDICATORS, POLES
 from pipeline.export import indicator_source
 
+from semantic import (
+    indicator_metadata,
+    resolve_country,
+    resolve_indicator,
+    resolve_poles,
+)
+
+from analytics import (
+    NATURE_IMPUTED,
+    InvalidAggregationError,
+    aggregate_summary,
+    build_metadata,
+    change_metrics,
+    correlation_strength,
+    detect_outliers,
+    growth_from_points,
+    nature_for,
+    normalize_aggregation,
+    series_quality,
+)
+
 from .intelligence import compute_country_intelligence
 from .knowledge import search_documentation
-from .sql_guard import run_readonly_sql
+from .observability import metrics
+from .sql_guard import SQLAttemptBudget, run_readonly_sql
+
+from visualization import (
+    SUPPORTED_KINDS,
+    SUPPORTED_THEMES,
+    ChartBuildError,
+    ChartSpecError,
+    MutationError,
+    apply_action,
+    build_area_spec,
+    build_bar_spec,
+    build_bubble_spec,
+    build_choropleth_spec,
+    build_heatmap_spec,
+    build_kpi_spec,
+    build_line_spec,
+    build_radar_spec,
+    build_scatter_spec,
+    build_stacked_bar_spec,
+    build_table_spec,
+    build_treemap_spec,
+    derive_status,
+    format_period,
+    mutate_chart_spec,
+    recommend_from_arguments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,30 +76,60 @@ HEADLINE_INDICATORS = [
 
 
 def _resolve_indicator(conn: duckdb.DuckDBPyConnection, indicator: str) -> tuple[str, str, str] | None:
-    row = conn.execute(
-        "SELECT indicator_code, indicator_name, short_name FROM dim_indicator WHERE indicator_code = ? OR short_name = ?",
-        [indicator, indicator.lower()],
-    ).fetchone()
-    return row
+    info = resolve_indicator(conn, indicator).best
+    if info is None:
+        return None
+    return (info.code, info.name, info.short_name)
 
 
 def _resolve_country(conn: duckdb.DuckDBPyConnection, country: str) -> tuple[str, str] | None:
-    row = conn.execute(
-        "SELECT iso3_code, country_name FROM dim_country WHERE iso3_code = ? OR lower(country_name) = ?",
-        [country.upper(), country.lower()],
-    ).fetchone()
-    if row:
-        return row
-    row = conn.execute(
-        "SELECT iso3_code, country_name FROM dim_country WHERE lower(country_name) LIKE ?",
-        [f"%{country.lower()}%"],
-    ).fetchone()
-    return row
+    info = resolve_country(conn, country).best
+    if info is None:
+        return None
+    return (info.iso3, info.name)
+
+
+def _indicator_error(conn: duckdb.DuckDBPyConnection, indicator: str) -> dict:
+    resolution = resolve_indicator(conn, indicator)
+    if resolution.is_ambiguous:
+        labels = "; ".join(
+            f"{item.short_name} — {item.name}" for item in resolution.candidates[:8]
+        )
+        return {"error": f"Indicateur ambigu : {indicator!r}. Précise : {labels}."}
+    return {"error": f"Indicateur inconnu : {indicator!r}"}
+
+
+def _country_error(conn: duckdb.DuckDBPyConnection, country: str) -> dict:
+    resolution = resolve_country(conn, country)
+    if resolution.is_ambiguous:
+        labels = "; ".join(
+            f"{item.iso3} — {item.name}" for item in resolution.candidates[:8]
+        )
+        return {"error": f"Pays ambigu : {country!r}. Précise : {labels}."}
+    return {"error": f"Pays inconnu : {country!r}"}
+
+
+def _attach_metadata(result: dict, metadata: dict) -> dict:
+    """Attach standard analytics metadata (and top-level warnings if any)."""
+    result["metadata"] = metadata
+    if metadata.get("warnings"):
+        result["warnings"] = list(metadata["warnings"])
+    return result
+
+
+def _canonical_pole(pole: str | None) -> str | None:
+    if not pole:
+        return None
+    matches = resolve_poles(pole)
+    return matches[0] if len(matches) == 1 else None
 
 
 def list_indicators(conn: duckdb.DuckDBPyConnection, pole: str | None = None) -> dict:
-    if pole and pole not in POLES:
-        return {"error": f"Pôle inconnu {pole!r}. Attendu : {POLES}"}
+    if pole:
+        canonical = _canonical_pole(pole)
+        if canonical is None:
+            return {"error": f"Pôle inconnu {pole!r}. Attendu : {POLES}"}
+        pole = canonical
     query = "SELECT indicator_code, indicator_name, short_name, category, unit FROM dim_indicator"
     params: list = []
     if pole:
@@ -89,7 +166,7 @@ def get_indicator_timeseries(
 ) -> dict:
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     if not countries:
@@ -129,8 +206,36 @@ def get_indicator_timeseries(
         series.setdefault(f"{cname} ({iso3})", []).append(
             {"year": year, "value": value, "nature": "imputée" if is_imputed else "observée"}
         )
-    return {"indicator": {"code": code, "name": name, "short_name": short,
-                          "source": indicator_source(code)}, "series": series}
+    unit = _indicator_unit(conn, code)
+    all_years = sorted({point["year"] for points in series.values() for point in points})
+    expected_years = (
+        list(range(all_years[0], all_years[-1] + 1)) if all_years else []
+    )
+    missing_by_series: dict[str, list[int]] = {}
+    total_values = 0
+    imputed_values = 0
+    for label, points in series.items():
+        quality = series_quality(
+            [point["year"] for point in points],
+            expected_years=expected_years,
+            imputed_flags=[point["nature"] == NATURE_IMPUTED for point in points],
+        )
+        if quality["missing_years"]:
+            missing_by_series[label] = quality["missing_years"]
+        total_values += quality["count"]
+        imputed_values += quality["imputed_count"]
+    metadata = build_metadata(
+        unit,
+        total=total_values,
+        imputed=imputed_values,
+        series_incomplete=bool(missing_by_series) or not series,
+        missing_years=missing_by_series,
+    )
+    return _attach_metadata({
+        "indicator": {"code": code, "name": name, "short_name": short,
+                      "unit": unit, "source": indicator_source(code)},
+        "series": series,
+    }, metadata)
 
 
 def get_indicator_ranking(
@@ -142,7 +247,7 @@ def get_indicator_ranking(
 ) -> dict:
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
     order_sql = "DESC" if order.lower() != "asc" else "ASC"
 
@@ -179,7 +284,15 @@ def get_indicator_ranking(
         rows = conn.execute(query, [code, min(top_n, 54)]).fetchall()
         ranking = [{"country": r[0], "iso3": r[1], "value": r[2], "year": r[4], "nature": "imputée" if r[3] else "observée"} for r in rows]
 
-    return {"indicator": {"code": code, "name": name, "short_name": short}, "ranking": ranking}
+    unit = _indicator_unit(conn, code)
+    metadata = build_metadata(
+        unit,
+        natures=[row["nature"] for row in ranking],
+    )
+    return _attach_metadata({
+        "indicator": {"code": code, "name": name, "short_name": short, "unit": unit},
+        "ranking": ranking,
+    }, metadata)
 
 
 def get_projections(
@@ -190,9 +303,7 @@ def get_projections(
     """Return reliable projections for the requested countries."""
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {
-            "error": f"Indicateur inconnu : {indicator!r}"
-        }
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     resolved = [
@@ -238,20 +349,25 @@ def get_projections(
         [code, *iso3s],
     ).fetchall()
 
+    unit = _indicator_unit(conn, code)
     indicator_payload = {
         "code": code,
         "name": name,
         "short_name": short,
+        "unit": unit,
     }
     if not rows:
-        return {
+        metadata = build_metadata(
+            unit, total=0, imputed=0, projected_reliable=True
+        )
+        return _attach_metadata({
             "indicator": indicator_payload,
             "projections": {},
             "note": (
                 "Aucune projection fiable disponible "
                 "pour les pays demandés."
             ),
-        }
+        }, metadata)
 
     projections: dict[str, list[dict]] = {}
     for (
@@ -277,16 +393,22 @@ def get_projections(
             "nature": "projetée fiable",
         })
 
-    return {
+    metadata = build_metadata(
+        unit,
+        total=len(rows),
+        imputed=0,
+        projected_reliable=True,
+    )
+    return _attach_metadata({
         "indicator": indicator_payload,
         "projections": projections,
-    }
+    }, metadata)
 
 
 def get_country_profile(conn: duckdb.DuckDBPyConnection, country: str) -> dict:
     row = _resolve_country(conn, country)
     if not row:
-        return {"error": f"Pays inconnu : {country!r}"}
+        return _country_error(conn, country)
     iso3, name = row
 
     meta = conn.execute(
@@ -297,7 +419,7 @@ def get_country_profile(conn: duckdb.DuckDBPyConnection, country: str) -> dict:
     placeholders = ",".join("?" for _ in HEADLINE_INDICATORS)
     query = f"""
         WITH latest AS (
-            SELECT di.short_name, di.indicator_code, di.indicator_name, f.value, f.is_imputed, dd.year,
+            SELECT di.short_name, di.indicator_code, di.indicator_name, di.unit, f.value, f.is_imputed, dd.year,
                    ROW_NUMBER() OVER (PARTITION BY di.short_name ORDER BY dd.year DESC) AS rn
             FROM fact_indicators f
             JOIN dim_country dc ON f.country_key = dc.country_key
@@ -305,7 +427,7 @@ def get_country_profile(conn: duckdb.DuckDBPyConnection, country: str) -> dict:
             JOIN dim_date dd ON f.date_key = dd.date_key
             WHERE dc.iso3_code = ? AND di.short_name IN ({placeholders}) AND f.value IS NOT NULL
         )
-        SELECT short_name, indicator_name, value, is_imputed, year, indicator_code FROM latest WHERE rn = 1
+        SELECT short_name, indicator_name, value, is_imputed, year, indicator_code, unit FROM latest WHERE rn = 1
     """
     rows = conn.execute(query, [iso3, *HEADLINE_INDICATORS]).fetchall()
     indicators = {
@@ -315,24 +437,33 @@ def get_country_profile(conn: duckdb.DuckDBPyConnection, country: str) -> dict:
             "year": r[4],
             "nature": "imputée" if r[3] else "observée",
             "source": indicator_source(r[5]),
+            "unit": r[6],
         }
         for r in rows
     }
+    metadata = build_metadata(
+        None,
+        natures=[item["nature"] for item in indicators.values()],
+        warnings=[
+            "Profil multi-indicateurs : les unités sont portées par chaque "
+            "indicateur, ne pas additionner des unités différentes."
+        ],
+    )
 
-    return {
+    return _attach_metadata({
         "iso3": iso3,
         "name": name,
         "region": meta[0] if meta else None,
         "income_level": meta[1] if meta else None,
         "capital_city": meta[2] if meta else None,
         "headline_indicators": indicators,
-    }
+    }, metadata)
 
 
 def compare_countries(conn: duckdb.DuckDBPyConnection, indicator: str, countries: list[str], year: int | None = None) -> dict:
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     resolved = [r for c in countries[:8] if (r := _resolve_country(conn, c))]
@@ -369,7 +500,23 @@ def compare_countries(conn: duckdb.DuckDBPyConnection, indicator: str, countries
         rows = conn.execute(query, [code, *iso3s]).fetchall()
 
     comparison = [{"country": r[0], "iso3": r[1], "value": r[2], "year": r[4], "nature": "imputée" if r[3] else "observée"} for r in rows]
-    return {"indicator": {"code": code, "name": name, "short_name": short}, "comparison": comparison}
+    unit = _indicator_unit(conn, code)
+    present_iso3 = {row["iso3"] for row in comparison}
+    missing_countries = [iso3 for iso3 in iso3s if iso3 not in present_iso3]
+    metadata = build_metadata(
+        unit,
+        natures=[row["nature"] for row in comparison],
+        series_incomplete=bool(missing_countries),
+        warnings=(
+            [f"Comparaison incomplète : aucune valeur pour {', '.join(missing_countries)}."]
+            if missing_countries
+            else []
+        ),
+    )
+    return _attach_metadata({
+        "indicator": {"code": code, "name": name, "short_name": short, "unit": unit},
+        "comparison": comparison,
+    }, metadata)
 
 
 def get_data_quality(conn: duckdb.DuckDBPyConnection) -> dict:
@@ -389,11 +536,8 @@ def get_data_quality(conn: duckdb.DuckDBPyConnection) -> dict:
 
 
 def _indicator_unit(conn: duckdb.DuckDBPyConnection, code: str) -> str | None:
-    row = conn.execute(
-        "SELECT unit FROM dim_indicator WHERE indicator_code = ? LIMIT 1",
-        [code],
-    ).fetchone()
-    return row[0] if row else None
+    metadata = indicator_metadata(conn, code)
+    return metadata["unit"] if metadata else None
 
 
 def get_indicator_growth(
@@ -406,7 +550,7 @@ def get_indicator_growth(
     """CAGR and total change between the first and last available year."""
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     resolved = [row for country in countries[:8] if (row := _resolve_country(conn, country))]
@@ -437,45 +581,57 @@ def get_indicator_growth(
         grouped.setdefault((iso3, country_name), []).append((year, value, bool(is_imputed)))
 
     growth: dict[str, dict] = {}
+    missing_by_country: dict[str, list[int]] = {}
+    omitted: list[str] = []
+    total_points = 0
+    imputed_points = 0
     for (iso3, country_name), points in grouped.items():
-        if len(points) < 2:
+        label = f"{country_name} ({iso3})"
+        total_points += len(points)
+        imputed_points += sum(1 for _, _, is_imputed in points if is_imputed)
+        summary = growth_from_points(points)
+        if summary is None:
+            omitted.append(label)
             continue
-        first_year, first_value, first_imputed = points[0]
-        last_year, last_value, last_imputed = points[-1]
-        span = last_year - first_year
-        delta = last_value - first_value
-        total_pct = (delta / abs(first_value) * 100.0) if first_value else None
-        cagr = None
-        if span > 0 and first_value > 0 and last_value > 0:
-            cagr = ((last_value / first_value) ** (1.0 / span) - 1.0) * 100.0
-        growth[f"{country_name} ({iso3})"] = {
-            "first_year": first_year,
-            "first_value": first_value,
-            "last_year": last_year,
-            "last_value": last_value,
-            "span_years": span,
-            "absolute_change": delta,
-            "total_change_pct": total_pct,
-            "cagr_pct": cagr,
-            "first_nature": "imputée" if first_imputed else "observée",
-            "last_nature": "imputée" if last_imputed else "observée",
-        }
+        growth[label] = summary
+        quality = series_quality(
+            [year for year, _, _ in points],
+            expected_years=range(summary["first_year"], summary["last_year"] + 1),
+        )
+        if quality["missing_years"]:
+            missing_by_country[label] = quality["missing_years"]
+
+    unit = _indicator_unit(conn, code)
+    series_incomplete = bool(missing_by_country) or bool(omitted)
+    extra_warnings = (
+        [f"Pays sans assez de points pour la croissance : {', '.join(omitted)}."]
+        if omitted
+        else []
+    )
+    metadata = build_metadata(
+        unit,
+        total=total_points,
+        imputed=imputed_points,
+        series_incomplete=series_incomplete,
+        missing_years=missing_by_country,
+        warnings=extra_warnings,
+    )
 
     if not growth:
-        return {
-            "indicator": {"code": code, "name": name, "short_name": short},
+        return _attach_metadata({
+            "indicator": {"code": code, "name": name, "short_name": short, "unit": unit},
             "growth": {},
             "note": "Pas assez de points (deux années minimum) pour calculer une croissance sur la période demandée.",
-        }
-    return {
+        }, metadata)
+    return _attach_metadata({
         "indicator": {
             "code": code,
             "short_name": short,
             "name": name,
-            "unit": _indicator_unit(conn, code),
+            "unit": unit,
         },
         "growth": growth,
-    }
+    }, metadata)
 
 
 def get_regional_aggregate(
@@ -488,18 +644,13 @@ def get_regional_aggregate(
     """Aggregate the latest value per country by African region."""
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
-    funcs = {
-        "mean": "AVG", "average": "AVG", "moyenne": "AVG",
-        "median": "MEDIAN", "mediane": "MEDIAN", "médiane": "MEDIAN",
-        "sum": "SUM", "total": "SUM",
-        "min": "MIN", "max": "MAX",
-    }
-    agg = funcs.get(aggregation.lower())
-    if not agg:
-        return {"error": f"Agrégation inconnue {aggregation!r}. Attendu : mean, median, sum, min ou max."}
+    try:
+        agg = normalize_aggregation(aggregation)
+    except InvalidAggregationError as error:
+        return {"error": str(error)}
 
     params: list = [code]
     year_filter = ""
@@ -512,7 +663,7 @@ def get_regional_aggregate(
         params.append(region)
     query = f"""
         WITH latest AS (
-            SELECT dc.iso3_code, dc.region, f.value, dd.year,
+            SELECT dc.iso3_code, dc.region, f.value, f.is_imputed, dd.year,
                    ROW_NUMBER() OVER (PARTITION BY dc.iso3_code ORDER BY dd.year DESC) AS rn
             FROM fact_indicators f
             JOIN dim_country dc ON f.country_key = dc.country_key
@@ -520,53 +671,50 @@ def get_regional_aggregate(
             JOIN dim_date dd ON f.date_key = dd.date_key
             WHERE di.indicator_code = ? AND f.value IS NOT NULL{year_filter}
         )
-        SELECT region, COUNT(*) AS n, {agg}(value) AS aggregate,
-               MEDIAN(value) AS median, MIN(value) AS minimum, MAX(value) AS maximum,
-               SUM(value) AS total
+        SELECT region, iso3_code, value, COALESCE(is_imputed, FALSE)
         FROM latest
         WHERE rn = 1{region_filter}
-        GROUP BY region
-        ORDER BY region
+        ORDER BY region, iso3_code
     """
     rows = conn.execute(query, params).fetchall()
-    regions = [
-        {
-            "region": r[0],
-            "countries": r[1],
-            "aggregate": r[2],
-            "median": r[3],
-            "min": r[4],
-            "max": r[5],
-            "total": r[6],
-        }
-        for r in rows
-    ]
-    return {
+    by_region: dict[str, list[tuple[float, bool]]] = {}
+    for region_name, _iso3, value, is_imputed in rows:
+        by_region.setdefault(region_name, []).append((float(value), bool(is_imputed)))
+    unit = _indicator_unit(conn, code)
+    regions = []
+    for region_name in sorted(by_region):
+        points = by_region[region_name]
+        values = [value for value, _ in points]
+        summary = aggregate_summary(values, agg, units=[unit])
+        regions.append({
+            "region": region_name,
+            "countries": len(values),
+            "aggregate": summary["aggregate"],
+            "median": summary["median"],
+            "min": summary["min"],
+            "max": summary["max"],
+            "total": summary["total"],
+        })
+    metadata = build_metadata(
+        unit,
+        total=len(rows),
+        imputed=sum(1 for _, _, _, is_imputed in rows if is_imputed),
+    )
+    return _attach_metadata({
         "indicator": {
             "code": code,
             "short_name": short,
             "name": name,
-            "unit": _indicator_unit(conn, code),
+            "unit": unit,
         },
         "aggregation": aggregation,
         "year": year,
         "regions": regions,
-    }
+    }, metadata)
 
 
 def _correlation_strength(r: float) -> str:
-    magnitude = abs(r)
-    if magnitude >= 0.8:
-        strength = "très forte"
-    elif magnitude >= 0.6:
-        strength = "forte"
-    elif magnitude >= 0.4:
-        strength = "modérée"
-    elif magnitude >= 0.2:
-        strength = "faible"
-    else:
-        strength = "très faible"
-    return f"{strength} {'positive' if r >= 0 else 'négative'}"
+    return correlation_strength(r)
 
 
 def get_correlation(
@@ -580,9 +728,9 @@ def get_correlation(
     ind_x = _resolve_indicator(conn, indicator_x)
     ind_y = _resolve_indicator(conn, indicator_y)
     if not ind_x:
-        return {"error": f"Indicateur inconnu : {indicator_x!r}"}
+        return _indicator_error(conn, indicator_x)
     if not ind_y:
-        return {"error": f"Indicateur inconnu : {indicator_y!r}"}
+        return _indicator_error(conn, indicator_y)
     code_x, name_x, short_x = ind_x
     code_y, name_y, short_y = ind_y
 
@@ -602,7 +750,7 @@ def get_correlation(
     def cte(alias: str) -> str:
         return f"""
             {alias} AS (
-                SELECT f.country_key, f.date_key, f.value
+                SELECT f.country_key, f.date_key, f.value, f.is_imputed
                 FROM fact_indicators f
                 JOIN dim_indicator di ON f.indicator_key = di.indicator_key
                 JOIN dim_country dc ON f.country_key = dc.country_key
@@ -657,7 +805,8 @@ def get_correlation(
     points = conn.execute(
         f"""
         WITH {cte("x")}, {cte("y")}
-        SELECT dc.country_name, dc.iso3_code, x.value, y.value
+        SELECT dc.country_name, dc.iso3_code, x.value, y.value,
+               x.is_imputed, y.is_imputed
         FROM x
         JOIN y ON x.country_key = y.country_key AND x.date_key = y.date_key
         JOIN dim_country dc ON dc.country_key = x.country_key
@@ -668,18 +817,28 @@ def get_correlation(
         [*base_params, resolved_year],
     ).fetchall()
 
-    return {
-        "indicator_x": {"code": code_x, "short_name": short_x, "name": name_x},
-        "indicator_y": {"code": code_y, "short_name": short_y, "name": name_y},
+    unit_x = _indicator_unit(conn, code_x)
+    unit_y = _indicator_unit(conn, code_y)
+    points_payload = [
+        {"country": p[0], "iso3": p[1], "x": p[2], "y": p[3]}
+        for p in points
+    ]
+    metadata = build_metadata(
+        None,
+        total=len(points),
+        imputed=sum(1 for p in points if p[4] or p[5]),
+        units={"indicator_x": unit_x, "indicator_y": unit_y},
+        warnings=["Corrélation n'implique pas causalité."],
+    )
+    return _attach_metadata({
+        "indicator_x": {"code": code_x, "short_name": short_x, "name": name_x, "unit": unit_x},
+        "indicator_y": {"code": code_y, "short_name": short_y, "name": name_y, "unit": unit_y},
         "year": resolved_year,
         "n": n,
         "pearson_r": r,
         "interpretation": _correlation_strength(r),
-        "points": [
-            {"country": p[0], "iso3": p[1], "x": p[2], "y": p[3]}
-            for p in points
-        ],
-    }
+        "points": points_payload,
+    }, metadata)
 
 
 def get_outliers(
@@ -692,7 +851,7 @@ def get_outliers(
     """Countries whose latest value deviates from the continental mean (z-score)."""
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     params: list = [code]
@@ -702,7 +861,7 @@ def get_outliers(
         params.append(year)
     query = f"""
         WITH latest AS (
-            SELECT dc.iso3_code, dc.country_name, f.value, dd.year,
+            SELECT dc.iso3_code, dc.country_name, f.value, f.is_imputed, dd.year,
                    ROW_NUMBER() OVER (PARTITION BY dc.iso3_code ORDER BY dd.year DESC) AS rn
             FROM fact_indicators f
             JOIN dim_country dc ON f.country_key = dc.country_key
@@ -710,38 +869,59 @@ def get_outliers(
             JOIN dim_date dd ON f.date_key = dd.date_key
             WHERE di.indicator_code = ? AND f.value IS NOT NULL{year_filter}
         )
-        SELECT iso3_code, country_name, value, year FROM latest WHERE rn = 1
+        SELECT iso3_code, country_name, value, is_imputed, year FROM latest WHERE rn = 1
     """
     rows = conn.execute(query, params).fetchall()
+    unit = _indicator_unit(conn, code)
     if len(rows) < 3:
         return {"error": "Pas assez de valeurs pour détecter des outliers."}
 
-    values = [r[2] for r in rows]
-    mean = statistics.fmean(values)
-    stdev = statistics.pstdev(values)
-    if stdev == 0:
-        return {"indicator": {"code": code, "name": name}, "outliers": [], "note": "Toutes les valeurs sont identiques."}
+    points = [
+        {
+            "iso3": row[0],
+            "country_name": row[1],
+            "value": row[2],
+            "is_imputed": bool(row[3]),
+            "year": row[4],
+        }
+        for row in rows
+    ]
+    analysis = detect_outliers(points, threshold)
+    if analysis["degenerate"]:
+        metadata = build_metadata(
+            unit,
+            total=len(points),
+            imputed=sum(1 for point in points if point["is_imputed"]),
+        )
+        return _attach_metadata({
+            "indicator": {"code": code, "name": name, "unit": unit},
+            "outliers": [],
+            "note": "Toutes les valeurs sont identiques.",
+        }, metadata)
 
-    outliers = []
-    for iso3, country_name, value, row_year in rows:
-        z = (value - mean) / stdev
-        if abs(z) >= threshold:
-            outliers.append({
-                "country": country_name,
-                "iso3": iso3,
-                "value": value,
-                "year": row_year,
-                "z_score": z,
-            })
-    outliers.sort(key=lambda item: abs(item["z_score"]), reverse=True)
-    return {
-        "indicator": {"code": code, "short_name": short, "name": name, "unit": _indicator_unit(conn, code)},
+    outliers = [
+        {
+            "country": item["country_name"],
+            "iso3": item["iso3"],
+            "value": item["value"],
+            "year": item["year"],
+            "z_score": item["z_score"],
+        }
+        for item in analysis["outliers"]
+    ]
+    metadata = build_metadata(
+        unit,
+        total=len(points),
+        imputed=sum(1 for point in points if point["is_imputed"]),
+    )
+    return _attach_metadata({
+        "indicator": {"code": code, "short_name": short, "name": name, "unit": unit},
         "year": year,
-        "mean": mean,
-        "std": stdev,
+        "mean": analysis["mean"],
+        "std": analysis["std"],
         "threshold": threshold,
         "outliers": outliers[: min(top_n, 54)],
-    }
+    }, metadata)
 
 
 def get_top_movers(
@@ -756,7 +936,7 @@ def get_top_movers(
     """Biggest absolute or relative changes between two years."""
     ind = _resolve_indicator(conn, indicator)
     if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
+        return _indicator_error(conn, indicator)
     code, name, short = ind
 
     if year_from is None or year_to is None:
@@ -797,13 +977,23 @@ def get_top_movers(
         by_country.setdefault((iso3, country_name), {})[year] = (value, bool(is_imputed))
 
     movers = []
+    missing_by_country: dict[str, list[int]] = {}
     for (iso3, country_name), values in by_country.items():
+        if year_to - year_from <= 500:
+            window = range(year_from, year_to + 1)
+        else:
+            window = (year_from, year_to)
+        missing_years = [year for year in window if year not in values]
         if year_from not in values or year_to not in values:
+            missing_by_country[f"{country_name} ({iso3})"] = missing_years
             continue
+        if missing_years:
+            # Intermediate gap: still computable from the two endpoints, but the
+            # series is flagged as incomplete so the agent can qualify it.
+            missing_by_country[f"{country_name} ({iso3})"] = missing_years
         start_value, start_imputed = values[year_from]
         end_value, end_imputed = values[year_to]
-        delta = end_value - start_value
-        pct = (delta / abs(start_value) * 100.0) if start_value else None
+        delta, pct = change_metrics(start_value, end_value)
         movers.append({
             "country": country_name,
             "iso3": iso3,
@@ -811,23 +1001,35 @@ def get_top_movers(
             "end_value": end_value,
             "absolute_change": delta,
             "change_pct": pct,
-            "start_nature": "imputée" if start_imputed else "observée",
-            "end_nature": "imputée" if end_imputed else "observée",
+            "start_nature": nature_for(start_imputed),
+            "end_nature": nature_for(end_imputed),
         })
 
     key = "absolute_change" if metric.lower() in ("absolute", "absolu") else "change_pct"
     reverse = order.lower() != "asc"
     movers = [m for m in movers if m[key] is not None]
     movers.sort(key=lambda item: item[key], reverse=reverse)
-
-    return {
-        "indicator": {"code": code, "short_name": short, "name": name, "unit": _indicator_unit(conn, code)},
+    selected = movers[: min(top_n, 54)]
+    unit = _indicator_unit(conn, code)
+    metadata = build_metadata(
+        unit,
+        total=len(selected) * 2,
+        imputed=sum(
+            int(mover["start_nature"] == "imputée")
+            + int(mover["end_nature"] == "imputée")
+            for mover in selected
+        ),
+        series_incomplete=bool(missing_by_country),
+        missing_years=missing_by_country,
+    )
+    return _attach_metadata({
+        "indicator": {"code": code, "short_name": short, "name": name, "unit": unit},
         "year_from": year_from,
         "year_to": year_to,
         "metric": key,
         "order": "desc" if reverse else "asc",
-        "movers": movers[: min(top_n, 54)],
-    }
+        "movers": selected,
+    }, metadata)
 
 
 def get_coverage(
@@ -837,19 +1039,22 @@ def get_coverage(
     pole: str | None = None,
 ) -> dict:
     """Observed vs imputed coverage, by indicator, by country or by pole."""
-    if pole and pole not in POLES:
-        return {"error": f"Pôle inconnu {pole!r}. Attendu : {POLES}"}
+    if pole:
+        canonical = _canonical_pole(pole)
+        if canonical is None:
+            return {"error": f"Pôle inconnu {pole!r}. Attendu : {POLES}"}
+        pole = canonical
 
     if indicator:
         ind = _resolve_indicator(conn, indicator)
         if not ind:
-            return {"error": f"Indicateur inconnu : {indicator!r}"}
+            return _indicator_error(conn, indicator)
         code, name, short = ind
 
         if country:
             resolved = _resolve_country(conn, country)
             if not resolved:
-                return {"error": f"Pays inconnu : {country!r}"}
+                return _country_error(conn, country)
             iso3, country_name = resolved
             row = conn.execute(
                 """
@@ -866,17 +1071,23 @@ def get_coverage(
                 [code, iso3],
             ).fetchone()
             total = row[0] or 0
-            return {
-                "indicator": {"code": code, "name": name},
+            observed_count = row[1] or 0
+            imputed_count = row[2] or 0
+            unit = _indicator_unit(conn, code)
+            metadata = build_metadata(
+                unit, total=total, imputed=imputed_count
+            )
+            return _attach_metadata({
+                "indicator": {"code": code, "name": name, "unit": unit},
                 "country": country_name,
                 "iso3": iso3,
                 "observations": total,
-                "observed": row[1] or 0,
-                "imputed": row[2] or 0,
-                "observed_share": (row[1] or 0) / total if total else None,
+                "observed": observed_count,
+                "imputed": imputed_count,
+                "observed_share": observed_count / total if total else None,
                 "first_year": row[3],
                 "last_year": row[4],
-            }
+            }, metadata)
 
         rows = conn.execute(
             """
@@ -895,8 +1106,14 @@ def get_coverage(
             """,
             [code],
         ).fetchall()
-        return {
-            "indicator": {"code": code, "short_name": short, "name": name},
+        unit = _indicator_unit(conn, code)
+        metadata = build_metadata(
+            unit,
+            total=sum((r[2] or 0) for r in rows),
+            imputed=sum((r[4] or 0) for r in rows),
+        )
+        return _attach_metadata({
+            "indicator": {"code": code, "short_name": short, "name": name, "unit": unit},
             "countries": [
                 {
                     "iso3": r[0],
@@ -910,12 +1127,12 @@ def get_coverage(
                 }
                 for r in rows
             ],
-        }
+        }, metadata)
 
     if country:
         resolved = _resolve_country(conn, country)
         if not resolved:
-            return {"error": f"Pays inconnu : {country!r}"}
+            return _country_error(conn, country)
         iso3, country_name = resolved
         params: list = [iso3]
         pole_filter = ""
@@ -925,6 +1142,7 @@ def get_coverage(
         rows = conn.execute(
             f"""
             SELECT di.indicator_code, di.short_name, di.indicator_name, di.category,
+                   di.unit,
                    COUNT(*),
                    SUM(CASE WHEN NOT COALESCE(f.is_imputed, FALSE) THEN 1 ELSE 0 END),
                    SUM(CASE WHEN COALESCE(f.is_imputed, FALSE) THEN 1 ELSE 0 END),
@@ -934,12 +1152,23 @@ def get_coverage(
             JOIN dim_indicator di ON f.indicator_key = di.indicator_key
             JOIN dim_date dd ON f.date_key = dd.date_key
             WHERE dc.iso3_code = ? AND f.value IS NOT NULL{pole_filter}
-            GROUP BY di.indicator_code, di.short_name, di.indicator_name, di.category
+            GROUP BY di.indicator_code, di.short_name, di.indicator_name, di.category, di.unit
             ORDER BY di.category, di.indicator_name
             """,
             params,
         ).fetchall()
-        return {
+        units = {r[1]: r[4] for r in rows}
+        metadata = build_metadata(
+            None,
+            total=sum((r[5] or 0) for r in rows),
+            imputed=sum((r[7] or 0) for r in rows),
+            units=units,
+            warnings=[
+                "Couverture multi-indicateurs : respecter l'unité propre à chaque "
+                "indicateur, ne pas additionner des unités différentes."
+            ],
+        )
+        return _attach_metadata({
             "country": country_name,
             "iso3": iso3,
             "indicators": [
@@ -948,16 +1177,17 @@ def get_coverage(
                     "short_name": r[1],
                     "name": r[2],
                     "pole": r[3],
-                    "observations": r[4],
-                    "observed": r[5] or 0,
-                    "imputed": r[6] or 0,
-                    "observed_share": (r[5] or 0) / r[4] if r[4] else None,
-                    "first_year": r[7],
-                    "last_year": r[8],
+                    "unit": r[4],
+                    "observations": r[5],
+                    "observed": r[6] or 0,
+                    "imputed": r[7] or 0,
+                    "observed_share": (r[6] or 0) / r[5] if r[5] else None,
+                    "first_year": r[8],
+                    "last_year": r[9],
                 }
                 for r in rows
             ],
-        }
+        }, metadata)
 
     params = []
     pole_filter = ""
@@ -981,7 +1211,16 @@ def get_coverage(
         """,
         params,
     ).fetchall()
-    return {
+    metadata = build_metadata(
+        None,
+        total=sum((r[2] or 0) for r in rows),
+        imputed=sum((r[4] or 0) for r in rows),
+        warnings=[
+            "Couverture multi-indicateurs : respecter l'unité propre à chaque "
+            "indicateur, ne pas additionner des unités différentes."
+        ],
+    )
+    return _attach_metadata({
         "poles": [
             {
                 "pole": r[0],
@@ -994,7 +1233,7 @@ def get_coverage(
             }
             for r in rows
         ],
-    }
+    }, metadata)
 
 
 def get_country_intelligence_tool(
@@ -1004,7 +1243,7 @@ def get_country_intelligence_tool(
     """Digital-twin scores, ranks, headline values and reliable projections."""
     resolved = _resolve_country(conn, country)
     if not resolved:
-        return {"error": f"Pays inconnu : {country!r}"}
+        return _country_error(conn, country)
     iso3, name = resolved
     data = compute_country_intelligence(conn, iso3)
     if not data:
@@ -1025,15 +1264,961 @@ def run_sql_tool(
     conn: duckdb.DuckDBPyConnection,
     sql: str,
     max_rows: int = 200,
+    sql_budget: SQLAttemptBudget | None = None,
 ) -> dict:
     """Run a guarded, read-only SELECT against the warehouse."""
-    return run_readonly_sql(conn, sql, max_rows=max_rows)
+    return run_readonly_sql(conn, sql, max_rows=max_rows, budget=sql_budget)
 
 
-_CHART_COLORS = [
-    "#1d4ed8", "#172554", "#b45309", "#c2673d",
-    "#7d9fe8", "#9a3412", "#4f74d8", "#e3b04b",
-]
+def _resolved_iso3s(
+    conn: duckdb.DuckDBPyConnection,
+    countries: list[str] | None,
+    limit: int,
+) -> list[str]:
+    iso3s: list[str] = []
+    for country in countries or []:
+        row = _resolve_country(conn, country)
+        if row and row[0] not in iso3s:
+            iso3s.append(row[0])
+        if len(iso3s) >= limit:
+            break
+    return iso3s
+
+
+def _country_names(
+    conn: duckdb.DuckDBPyConnection,
+    iso3s: list[str],
+) -> dict[str, str]:
+    if not iso3s:
+        return {}
+    placeholders = ",".join("?" for _ in iso3s)
+    rows = conn.execute(
+        f"SELECT iso3_code, country_name FROM dim_country WHERE iso3_code IN ({placeholders})",
+        iso3s,
+    ).fetchall()
+    return {row[0]: row[1] for row in rows}
+
+
+def _values_for_countries(
+    conn: duckdb.DuckDBPyConnection,
+    code: str,
+    iso3s: list[str],
+    year: int | None = None,
+) -> list[dict]:
+    """Latest value per selected country (or a precise year), sorted desc."""
+    if not iso3s:
+        return []
+    placeholders = ",".join("?" for _ in iso3s)
+    if year is not None:
+        query = f"""
+            SELECT dc.country_name, dc.iso3_code, f.value, f.is_imputed, dd.year
+            FROM fact_indicators f
+            JOIN dim_country dc ON f.country_key = dc.country_key
+            JOIN dim_indicator di ON f.indicator_key = di.indicator_key
+            JOIN dim_date dd ON f.date_key = dd.date_key
+            WHERE di.indicator_code = ? AND dc.iso3_code IN ({placeholders})
+              AND dd.year = ? AND f.value IS NOT NULL
+            ORDER BY f.value DESC
+        """
+        rows = conn.execute(query, [code, *iso3s, year]).fetchall()
+    else:
+        query = f"""
+            WITH latest AS (
+                SELECT dc.country_name, dc.iso3_code, f.value, f.is_imputed, dd.year,
+                       ROW_NUMBER() OVER (PARTITION BY dc.iso3_code ORDER BY dd.year DESC) AS rn
+                FROM fact_indicators f
+                JOIN dim_country dc ON f.country_key = dc.country_key
+                JOIN dim_indicator di ON f.indicator_key = di.indicator_key
+                JOIN dim_date dd ON f.date_key = dd.date_key
+                WHERE di.indicator_code = ? AND dc.iso3_code IN ({placeholders})
+                  AND f.value IS NOT NULL
+            )
+            SELECT country_name, iso3_code, value, is_imputed, year FROM latest
+            WHERE rn = 1
+            ORDER BY value DESC
+        """
+        rows = conn.execute(query, [code, *iso3s]).fetchall()
+    return [
+        {
+            "country": row[0],
+            "iso3": row[1],
+            "value": row[2],
+            "year": row[4],
+            "nature": "imputée" if row[3] else "observée",
+        }
+        for row in rows
+    ]
+
+
+def _matrix_rows(
+    conn: duckdb.DuckDBPyConnection,
+    code: str,
+    iso3s: list[str],
+    year_from: int | None,
+    year_to: int | None,
+) -> list[tuple]:
+    if not iso3s:
+        return []
+    placeholders = ",".join("?" for _ in iso3s)
+    query = f"""
+        SELECT dc.iso3_code, dc.country_name, dd.year, f.value, f.is_imputed
+        FROM fact_indicators f
+        JOIN dim_country dc ON f.country_key = dc.country_key
+        JOIN dim_indicator di ON f.indicator_key = di.indicator_key
+        JOIN dim_date dd ON f.date_key = dd.date_key
+        WHERE di.indicator_code = ? AND dc.iso3_code IN ({placeholders})
+          AND f.value IS NOT NULL
+    """
+    params: list = [code, *iso3s]
+    if year_from is not None:
+        query += " AND dd.year >= ?"
+        params.append(year_from)
+    if year_to is not None:
+        query += " AND dd.year <= ?"
+        params.append(year_to)
+    query += " ORDER BY dd.year, dc.country_name"
+    return conn.execute(query, params).fetchall()
+
+
+def _matrix_selection(
+    conn: duckdb.DuckDBPyConnection,
+    params: dict,
+    code: str,
+    top_n: int,
+    order: str,
+    year: int | None,
+) -> tuple[list[str], dict, dict | None]:
+    """Resolve selected countries and metadata for matrix-like charts."""
+    explicit = _resolved_iso3s(conn, params.get("countries"), 54) if params.get("countries") else []
+    unit = _indicator_unit(conn, code)
+    if explicit:
+        rows = _values_for_countries(conn, code, explicit, year)
+        if not rows:
+            return [], {}, None
+        natures = [row["nature"] for row in rows]
+        metadata = build_metadata(unit, natures=natures)
+        return [row["iso3"] for row in rows], metadata, None
+    ranking = get_indicator_ranking(
+        conn, code, top_n=max(1, min(top_n, 54)), order=order, year=year
+    )
+    if ranking.get("error"):
+        return [], {}, ranking
+    rows = ranking.get("ranking") or []
+    if not rows:
+        return [], ranking.get("metadata") or build_metadata(unit), None
+    return [row["iso3"] for row in rows], ranking.get("metadata") or build_metadata(unit), None
+
+
+def _build_chart_result(conn: duckdb.DuckDBPyConnection, params: dict) -> dict:
+    requested_kind = str(params.get("kind") or "line").strip().lower()
+    locale = params.get("locale")
+    if locale not in (None, "fr", "en"):
+        return {"error": "Langue de graphique invalide (fr ou en)."}
+    theme = params.get("theme") or "light"
+    if theme not in SUPPORTED_THEMES:
+        return {"error": f"Thème inconnu : {theme!r} (light ou dark)."}
+    if requested_kind == "auto":
+        kind = recommend_from_arguments(params)
+    else:
+        kind = requested_kind
+    if kind not in SUPPORTED_KINDS:
+        return {
+            "error": (
+                f"Type de graphique inconnu : {params.get('kind')!r}. "
+                f"Types acceptés : {', '.join(SUPPORTED_KINDS)}."
+            )
+        }
+
+    indicator = params.get("indicator")
+    countries = params.get("countries")
+    year_from = params.get("year_from")
+    year_to = params.get("year_to")
+    year = params.get("year")
+    top_n = int(params.get("top_n") or 10)
+    order = str(params.get("order") or "desc").lower()
+    if order not in {"asc", "desc"}:
+        order = "desc"
+    title = params.get("title")
+    orientation = params.get("orientation")
+    french = locale != "en"
+
+    if kind in {"line", "area"}:
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce graphique."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        if not countries:
+            return {"error": "Précise au moins un pays (nom ou code ISO3)."}
+        iso3s = _resolved_iso3s(conn, countries, 6)
+        if not iso3s:
+            return {"error": f"Aucun des pays {countries!r} n'a été reconnu."}
+        ts = get_indicator_timeseries(
+            conn, code, iso3s, year_from=year_from, year_to=year_to, include_imputed=True
+        )
+        if ts.get("error"):
+            return ts
+        series_map = ts.get("series") or {}
+        if not series_map:
+            return {"error": "Aucune donnée pour cette sélection."}
+        all_years = sorted(
+            {point["year"] for points in series_map.values() for point in points}
+        )
+        lookup = {
+            label: {point["year"]: point["value"] for point in points}
+            for label, points in series_map.items()
+        }
+        series = [
+            (label, [lookup[label].get(item) for item in all_years])
+            for label in sorted(series_map)
+        ]
+        metadata = ts.get("metadata") or build_metadata(ts.get("indicator", {}).get("unit"))
+        unit = metadata.get("unit")
+        builder = build_line_spec if kind == "line" else build_area_spec
+        chart = builder(
+            [str(item) for item in all_years],
+            series,
+            title=title
+            or (
+                f"{name} — évolution"
+                if kind == "line" and french
+                else f"{name} — trend"
+                if kind == "line"
+                else f"{name} — aire"
+                if french
+                else f"{name} — area"
+            ),
+            subtitle=unit,
+            unit=unit,
+            source=ts.get("indicator", {}).get("source") or indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=format_period(year_from, year_to),
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": iso3s,
+                "year_from": year_from,
+                "year_to": year_to,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "bar":
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce graphique."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        resolved_orientation = orientation or "vertical"
+        if resolved_orientation not in {"vertical", "horizontal"}:
+            return {"error": "Orientation invalide (vertical ou horizontal)."}
+        explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+        if explicit:
+            rows = _values_for_countries(conn, code, explicit, year)
+            if not rows:
+                return {"error": "Aucune donnée disponible pour cette sélection."}
+            if order == "asc":
+                rows = list(reversed(rows))
+            metadata = build_metadata(
+                _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+            )
+            selected = [row["iso3"] for row in rows]
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=max(1, min(top_n, 54)), order=order, year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            rows = ranking.get("ranking") or []
+            metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+            selected = [row["iso3"] for row in rows]
+        if not rows:
+            return {"error": "Aucune donnée disponible pour ce classement."}
+        unit = metadata.get("unit")
+        resolved_year = rows[0].get("year")
+        if title is None:
+            if french:
+                label = f"année {resolved_year}" if resolved_year else "dernière année"
+            else:
+                label = str(resolved_year) if resolved_year else "latest year"
+            title = f"{name} — {label}"
+        chart = build_bar_spec(
+            [row["country"] for row in rows],
+            [row["value"] for row in rows],
+            series_label=name,
+            title=title,
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            orientation=resolved_orientation,
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": selected,
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind in {"stacked_bar", "heatmap"}:
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce graphique."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        year_from_eff = year_from if year_from is not None else year
+        year_to_eff = year_to if year_to is not None else year
+        iso3s, metadata, failed = _matrix_selection(
+            conn, params, code, top_n, order, year
+        )
+        if failed is not None:
+            return failed
+        if not iso3s:
+            return {"error": "Aucune donnée disponible pour cette sélection."}
+        rows = _matrix_rows(conn, code, iso3s, year_from_eff, year_to_eff)
+        if not rows:
+            return {"error": "Aucune donnée pour cette sélection."}
+        all_years = sorted({row[2] for row in rows})
+        if year_from is None and year_to is None:
+            all_years = all_years[-8:]
+            allowed_years = set(all_years)
+            rows = [row for row in rows if row[2] in allowed_years]
+        unit = _indicator_unit(conn, code)
+        names = _country_names(conn, iso3s)
+        natures = ["imputée" if row[4] else "observée" for row in rows]
+        chart_metadata = build_metadata(
+            unit,
+            natures=natures,
+            series_incomplete=len({(row[0], row[2]) for row in rows})
+            < len(iso3s) * len(all_years),
+        )
+        provenance = {
+            "indicator": code,
+            "countries": iso3s,
+            "year_from": year_from,
+            "year_to": year_to,
+            "year": year,
+            "top_n": top_n,
+            "order": order,
+        }
+        if kind == "stacked_bar":
+            values = {(row[0], row[2]): row[3] for row in rows}
+            series = [
+                (
+                    str(item),
+                    [values.get((iso3, item)) for iso3 in iso3s],
+                )
+                for item in all_years
+            ]
+            chart = build_stacked_bar_spec(
+                [names.get(iso3, iso3) for iso3 in iso3s],
+                series,
+                title=title
+                or (f"{name} — empilé" if french else f"{name} — stacked"),
+                subtitle=unit,
+                unit=unit,
+                source=indicator_source(code),
+                orientation=orientation,
+                status=chart_metadata.get("status"),
+                locale=locale,
+                period=format_period(year_from_eff, year_to_eff),
+                theme=theme,
+                provenance=provenance,
+            )
+        else:
+            cells = [
+                {"x": str(row[2]), "y": row[1], "value": row[3]}
+                for row in rows
+            ]
+            chart = build_heatmap_spec(
+                cells,
+                x_label="Année" if french else "Year",
+                y_label="Pays" if french else "Country",
+                title=title
+                or (
+                    f"{name} — carte de chaleur"
+                    if french
+                    else f"{name} — heatmap"
+                ),
+                subtitle=unit,
+                unit=unit,
+                source=indicator_source(code),
+                status=chart_metadata.get("status"),
+                locale=locale,
+                period=format_period(year_from_eff, year_to_eff),
+                theme=theme,
+                provenance=provenance,
+            )
+        return _attach_metadata({"chart": chart}, chart_metadata)
+
+    if kind in {"scatter", "bubble"}:
+        indicator_x = params.get("indicator_x")
+        indicator_y = params.get("indicator_y")
+        indicator_size = params.get("indicator_size")
+        if not indicator_x or not indicator_y:
+            return {"error": "Un nuage de points nécessite indicator_x et indicator_y."}
+        if kind == "bubble" and not indicator_size:
+            return {"error": "Un graphique à bulles nécessite indicator_size."}
+        filter_iso3s = _resolved_iso3s(conn, countries, 54) if countries else None
+        corr = get_correlation(
+            conn, indicator_x, indicator_y, year=year, countries=filter_iso3s
+        )
+        if corr.get("error"):
+            return corr
+        points = list(corr.get("points") or [])
+        if not points:
+            return {"error": "Aucun pays ne possède les deux indicateurs sur cette année."}
+        code_x = corr["indicator_x"]["code"]
+        title_default = f"{corr['indicator_x']['name']} vs {corr['indicator_y']['name']}"
+        subtitle = (
+            f"Année {corr.get('year')} · r = {corr.get('pearson_r')}"
+            if french
+            else f"Year {corr.get('year')} · r = {corr.get('pearson_r')}"
+        )
+        metadata = dict(corr.get("metadata") or build_metadata(None))
+        provenance = {
+            "indicator_x": code_x,
+            "indicator_y": corr["indicator_y"]["code"],
+            "countries": [point["iso3"] for point in points],
+            "year": corr.get("year"),
+            "top_n": top_n,
+            "order": order,
+        }
+        if kind == "scatter":
+            scatter_points = [
+                {"x": point.get("x"), "y": point.get("y"), "label": point.get("country") or point.get("iso3")}
+                for point in points
+            ]
+            chart = build_scatter_spec(
+                scatter_points,
+                x_label=corr["indicator_x"]["name"],
+                y_label=corr["indicator_y"]["name"],
+                x_unit=corr["indicator_x"].get("unit"),
+                y_unit=corr["indicator_y"].get("unit"),
+                title=title or title_default,
+                subtitle=subtitle,
+                source=indicator_source(code_x),
+                status=metadata.get("status"),
+                locale=locale,
+                period=str(corr.get("year")) if corr.get("year") is not None else None,
+                theme=theme,
+                provenance=provenance,
+            )
+            return _attach_metadata({"chart": chart}, metadata)
+
+        size_ind = _resolve_indicator(conn, indicator_size)
+        if not size_ind:
+            return _indicator_error(conn, indicator_size)
+        size_code, size_name, size_short = size_ind
+        size_unit = _indicator_unit(conn, size_code)
+        size_rows = _values_for_countries(
+            conn,
+            size_code,
+            [point["iso3"] for point in points],
+            corr.get("year"),
+        )
+        sizes = {row["iso3"]: row["value"] for row in size_rows}
+        bubble_points = [
+            {
+                "x": point.get("x"),
+                "y": point.get("y"),
+                "size": sizes.get(point["iso3"]),
+                "label": point.get("country") or point.get("iso3"),
+            }
+            for point in points
+            if sizes.get(point["iso3"]) is not None
+        ]
+        if not bubble_points:
+            return {"error": "Aucun pays ne possède les trois indicateurs sur cette année."}
+        if len(bubble_points) < len(points):
+            warnings = list(metadata.get("warnings") or [])
+            warnings.append(
+                "Graphique à bulles incomplet : certains pays n'ont pas de valeur "
+                "pour l'indicateur de taille."
+            )
+            metadata["warnings"] = warnings
+            metadata["series_incomplete"] = True
+        provenance["indicator_size"] = size_code
+        chart = build_bubble_spec(
+            bubble_points,
+            x_label=corr["indicator_x"]["name"],
+            y_label=corr["indicator_y"]["name"],
+            size_label=size_name,
+            x_unit=corr["indicator_x"].get("unit"),
+            y_unit=corr["indicator_y"].get("unit"),
+            size_unit=size_unit,
+            title=title or title_default,
+            subtitle=subtitle,
+            source=indicator_source(code_x),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(corr.get("year")) if corr.get("year") is not None else None,
+            theme=theme,
+            provenance=provenance,
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "treemap":
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce graphique."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+        if explicit:
+            rows = _values_for_countries(conn, code, explicit, year)
+            if not rows:
+                return {"error": "Aucune donnée disponible pour cette sélection."}
+            rows.sort(key=lambda row: row["value"], reverse=True)
+            metadata = build_metadata(
+                _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+            )
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=max(1, min(top_n, 54)), order="desc", year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            rows = ranking.get("ranking") or []
+            metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+        if not rows:
+            return {"error": "Aucune donnée disponible pour cette répartition."}
+        negative = [row["country"] for row in rows if row["value"] < 0]
+        if negative:
+            return {
+                "error": (
+                    "Un treemap exige des valeurs positives ou nulles ; valeurs "
+                    f"négatives pour : {', '.join(negative[:5])}. Utilise un graphique "
+                    "en barres à la place."
+                )
+            }
+        unit = metadata.get("unit")
+        chart = build_treemap_spec(
+            [{"label": row["country"], "value": row["value"]} for row in rows],
+            title=title
+            or (f"{name} — répartition" if french else f"{name} — breakdown"),
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "radar":
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce graphique."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        explicit = _resolved_iso3s(conn, countries, 8) if countries else []
+        if explicit:
+            rows = _values_for_countries(conn, code, explicit, year)
+            if not rows:
+                return {"error": "Aucune donnée disponible pour cette sélection."}
+            metadata = build_metadata(
+                _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+            )
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=max(3, min(top_n, 6)), order=order, year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            rows = ranking.get("ranking") or []
+            metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+        if len(rows) < 3:
+            return {"error": "Un radar nécessite au moins 3 pays avec une valeur."}
+        unit = metadata.get("unit")
+        chart = build_radar_spec(
+            [row["country"] for row in rows],
+            [(name, [row["value"] for row in rows])],
+            title=title
+            or (
+                f"{name} — profil comparatif"
+                if french
+                else f"{name} — comparison profile"
+            ),
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "choropleth":
+        if not indicator:
+            return {"error": "Précise un indicateur pour cette carte."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+        if explicit:
+            rows = _values_for_countries(conn, code, explicit, year)
+            if not rows:
+                return {"error": "Aucune donnée disponible pour cette carte."}
+            metadata = build_metadata(
+                _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+            )
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=54, order="desc", year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            rows = ranking.get("ranking") or []
+            metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+        if not rows:
+            return {"error": "Aucune donnée disponible pour cette carte."}
+        unit = metadata.get("unit")
+        chart = build_choropleth_spec(
+            [
+                {"iso3": row["iso3"], "label": row["country"], "value": row["value"]}
+                for row in rows
+            ],
+            title=title or (f"{name} — carte" if french else f"{name} — map"),
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "kpi":
+        if indicator:
+            ind = _resolve_indicator(conn, indicator)
+            if not ind:
+                return _indicator_error(conn, indicator)
+            code, name, short = ind
+            explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+            if explicit:
+                rows = _values_for_countries(conn, code, explicit, year)
+                if not rows:
+                    return {"error": "Aucune donnée disponible pour ces indicateurs clés."}
+                if order == "asc":
+                    rows = list(reversed(rows))
+                metadata = build_metadata(
+                    _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+                )
+            else:
+                ranking = get_indicator_ranking(
+                    conn, code, top_n=max(1, min(top_n, 24)), order=order, year=year
+                )
+                if ranking.get("error"):
+                    return ranking
+                rows = ranking.get("ranking") or []
+                metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+            if not rows:
+                return {"error": "Aucune donnée disponible pour ces indicateurs clés."}
+            unit = metadata.get("unit")
+            kpis = [
+                {
+                    "label": row["country"],
+                    "value": row["value"],
+                    "unit": unit,
+                    "year": row["year"],
+                    "status": derive_status([row["nature"]]),
+                }
+                for row in rows
+            ]
+            chart = build_kpi_spec(
+                kpis,
+                title=title
+                or (
+                    f"{name} — indicateurs clés"
+                    if french
+                    else f"{name} — key figures"
+                ),
+                subtitle=unit,
+                source=indicator_source(code),
+                locale=locale,
+                period=str(year) if year is not None else None,
+                status=metadata.get("status"),
+                theme=theme,
+                provenance={
+                    "indicator": code,
+                    "countries": [row["iso3"] for row in rows],
+                    "year": year,
+                    "top_n": top_n,
+                    "order": order,
+                },
+            )
+            return _attach_metadata({"chart": chart}, metadata)
+
+        if not countries:
+            return {"error": "Précise un indicateur ou un pays pour des indicateurs clés."}
+        profile = get_country_profile(conn, countries[0])
+        if profile.get("error"):
+            return profile
+        items = []
+        sources: set[str] = set()
+        natures: list[str] = []
+        for item in (profile.get("headline_indicators") or {}).values():
+            if item.get("value") is None:
+                continue
+            items.append(
+                {
+                    "label": item.get("name") or "Indicateur",
+                    "value": item["value"],
+                    "unit": item.get("unit"),
+                    "year": item.get("year"),
+                    "status": derive_status([item.get("nature")]),
+                }
+            )
+            natures.append(item.get("nature"))
+            if item.get("source"):
+                sources.add(str(item["source"]))
+        if not items:
+            return {"error": "Aucune valeur disponible pour ce pays."}
+        metadata = profile.get("metadata") or build_metadata(None, natures=natures)
+        chart = build_kpi_spec(
+            items,
+            title=title
+            or (
+                f"{profile['name']} — indicateurs clés"
+                if french
+                else f"{profile['name']} — key figures"
+            ),
+            source=", ".join(sorted(sources)) or "opendataviz",
+            locale=locale,
+            status=metadata.get("status"),
+            theme=theme,
+            provenance={"countries": [profile["iso3"]]},
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "table":
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce tableau."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+        if explicit:
+            rows = _values_for_countries(conn, code, explicit, year)
+            if not rows:
+                return {"error": "Aucune donnée disponible pour ce tableau."}
+            if order == "asc":
+                rows = list(reversed(rows))
+            metadata = build_metadata(
+                _indicator_unit(conn, code), natures=[row["nature"] for row in rows]
+            )
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=max(1, min(top_n, 54)), order=order, year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            rows = ranking.get("ranking") or []
+            metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+        if not rows:
+            return {"error": "Aucune donnée disponible pour ce tableau."}
+        unit = metadata.get("unit")
+        if french:
+            columns = [
+                {"key": "country", "label": "Pays"},
+                {"key": "iso3", "label": "Code ISO3"},
+                {"key": "year", "label": "Année", "align": "right"},
+                {"key": "value", "label": "Valeur", "unit": unit, "align": "right"},
+                {"key": "status", "label": "Statut"},
+            ]
+        else:
+            columns = [
+                {"key": "country", "label": "Country"},
+                {"key": "iso3", "label": "ISO3 code"},
+                {"key": "year", "label": "Year", "align": "right"},
+                {"key": "value", "label": "Value", "unit": unit, "align": "right"},
+                {"key": "status", "label": "Status"},
+            ]
+        table_rows = [
+            {
+                "country": row["country"],
+                "iso3": row["iso3"],
+                "year": row["year"],
+                "value": row["value"],
+                "status": (
+                    ("imputée" if row["nature"] == "imputée" else "observée")
+                    if french
+                    else ("imputed" if row["nature"] == "imputée" else "observed")
+                ),
+            }
+            for row in rows
+        ]
+        chart = build_table_spec(
+            columns,
+            table_rows,
+            title=title or (f"{name} — tableau" if french else f"{name} — table"),
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            status=metadata.get("status"),
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    return {"error": f"Type de graphique non pris en charge : {kind!r}."}
+
+
+def _render_chart(conn: duckdb.DuckDBPyConnection, params: dict) -> dict:
+    try:
+        return _build_chart_result(conn, params)
+    except (ChartBuildError, ChartSpecError) as exc:
+        return {"error": f"Graphique refusé : {exc}"}
+
+
+def _mutate_chart_result(
+    conn: duckdb.DuckDBPyConnection,
+    base_chart: dict,
+    modification: str,
+) -> dict:
+    if not isinstance(base_chart, dict):
+        return {"error": "base_chart doit être une spécification de graphique JSON."}
+    rebuilt_metadata: dict = {}
+
+    def rebuild(spec: dict, action: dict) -> dict:
+        kind = spec.get("kind")
+        if kind == "kpi" and not spec.get("indicator"):
+            raise MutationError(
+                "L'ajout ou le retrait de pays n'est pas pris en charge pour un "
+                "profil pays KPI."
+            )
+        current_countries = list(spec.get("countries") or [])
+        if not current_countries:
+            raise MutationError(
+                "Ce graphique ne contient pas la liste des pays nécessaire à cette modification."
+            )
+        country_text = str(action.get("country") or "")
+        resolved = _resolve_country(conn, country_text)
+        if not resolved:
+            raise MutationError(_country_error(conn, country_text).get("error", "Pays inconnu."))
+        iso3, country_name = resolved
+        if action.get("action") == "add_country":
+            if iso3 in current_countries:
+                raise MutationError(f"Le pays « {country_name} » est déjà présent dans ce graphique.")
+            current_countries.append(iso3)
+            maximum = 6 if kind in {"line", "area"} else 8 if kind == "radar" else 54
+            if len(current_countries) > maximum:
+                raise MutationError(
+                    f"Ce graphique accepte au maximum {maximum} pays."
+                )
+        else:
+            if iso3 not in current_countries:
+                raise MutationError(f"Le pays « {country_name} » n'est pas présent dans ce graphique.")
+            current_countries.remove(iso3)
+            if not current_countries:
+                raise MutationError("Le graphique doit conserver au moins un pays.")
+        params = {
+            "kind": kind,
+            "indicator": spec.get("indicator"),
+            "indicator_x": spec.get("indicator_x"),
+            "indicator_y": spec.get("indicator_y"),
+            "indicator_size": spec.get("indicator_size"),
+            "countries": current_countries,
+            "year": spec.get("year"),
+            "year_from": spec.get("year_from"),
+            "year_to": spec.get("year_to"),
+            "top_n": spec.get("top_n"),
+            "order": spec.get("order"),
+            "title": spec.get("title"),
+            "orientation": spec.get("orientation"),
+            "locale": spec.get("locale"),
+            "theme": spec.get("theme"),
+        }
+        result = _render_chart(conn, params)
+        if result.get("error"):
+            raise MutationError(str(result["error"]))
+        chart = result["chart"]
+        previous_scale = spec.get("value_scale")
+        if previous_scale:
+            scale_labels = {
+                1e3: ("milliers", "thousands"),
+                1e6: ("millions", "millions"),
+                1e9: ("milliards", "billions"),
+            }
+            fr_label, en_label = scale_labels.get(
+                float(previous_scale), ("échelle", "scale")
+            )
+            try:
+                chart = apply_action(
+                    chart,
+                    {
+                        "action": "scale",
+                        "factor": float(previous_scale),
+                        "fr_label": fr_label,
+                        "en_label": en_label,
+                    },
+                )
+            except MutationError as exc:
+                raise MutationError(str(exc)) from None
+        rebuilt_metadata.clear()
+        rebuilt_metadata.update(result.get("metadata") or {})
+        rebuilt_metadata["unit"] = chart.get("unit") or chart.get("y_unit")
+        return chart
+
+    try:
+        chart = mutate_chart_spec(base_chart, modification, rebuild=rebuild)
+    except (MutationError, ChartSpecError) as exc:
+        return {"error": f"Modification refusée : {exc}"}
+    if rebuilt_metadata:
+        metadata = rebuilt_metadata
+    else:
+        metadata = build_metadata(chart.get("unit"))
+        if chart.get("status"):
+            metadata["status"] = chart["status"]
+    return _attach_metadata({"chart": chart}, metadata)
 
 
 def make_chart(
@@ -1049,111 +2234,47 @@ def make_chart(
     indicator_x: str | None = None,
     indicator_y: str | None = None,
     title: str | None = None,
+    indicator_size: str | None = None,
+    orientation: str | None = None,
+    base_chart: dict | None = None,
+    modification: str | None = None,
+    locale: str | None = None,
+    theme: str | None = None,
 ) -> dict:
-    """Build a portable chart specification the browser can render.
+    """Build a validated, portable chart specification from the warehouse.
 
-    The tool only returns plain data (labels + series or scatter points), never
-    pixels: the same payload drives the inline chart, the PNG export and the
-    CSV download. Three shapes are supported:
-
-    * ``line`` — one or more countries for one indicator over time
-    * ``bar``  — a ranking of countries for one indicator
-    * ``scatter`` — every country in one year for two indicators
+    Twelve validated kinds are supported: ``line``, ``area``, ``bar`` (vertical
+    or horizontal), ``stacked_bar``, ``scatter``, ``bubble``, ``heatmap``,
+    ``treemap``, ``radar``, ``choropleth``, ``kpi`` and ``table``. The legacy
+    ``line``/``bar``/``scatter`` calls stay compatible. ``kind="auto"`` asks the
+    deterministic recommender; ``base_chart`` + ``modification`` applies a
+    validated conversational mutation (``"ajoute le Ghana"``, ``"en
+    histogramme"``, ``"en milliards"``).
     """
-    normalized = (kind or "line").strip().lower()
-    if normalized not in {"line", "bar", "scatter"}:
-        return {"error": f"Type de graphique inconnu : {kind!r} (line, bar ou scatter)."}
-
-    if normalized == "scatter":
-        if not indicator_x or not indicator_y:
-            return {"error": "Un nuage de points nécessite indicator_x et indicator_y."}
-        corr = get_correlation(conn, indicator_x, indicator_y, year=year, countries=countries)
-        if corr.get("error"):
-            return corr
-        points = corr.get("points") or []
-        if not points:
-            return {"error": "Aucun pays ne possède les deux indicateurs sur cette année."}
-        chart = {
-            "kind": "scatter",
-            "title": title or f"{corr['indicator_x']['name']} vs {corr['indicator_y']['name']}",
-            "subtitle": f"Année {corr.get('year')} · r = {corr.get('pearson_r')}",
-            "points": [
-                {"x": p.get("x"), "y": p.get("y"), "label": p.get("country") or p.get("iso3")}
-                for p in points
-            ],
-            "x_label": corr["indicator_x"]["name"],
-            "y_label": corr["indicator_y"]["name"],
-            "source": indicator_source(corr["indicator_x"]["code"]),
-        }
-        return {"chart": chart}
-
-    if not indicator:
-        return {"error": "Précise un indicateur pour ce graphique."}
-    ind = _resolve_indicator(conn, indicator)
-    if not ind:
-        return {"error": f"Indicateur inconnu : {indicator!r}"}
-    code, name, short = ind
-    unit = _indicator_unit(conn, code)
-    source = indicator_source(code)
-
-    if normalized == "bar":
-        ranking = get_indicator_ranking(conn, indicator, top_n=top_n, order=order, year=year)
-        if ranking.get("error"):
-            return ranking
-        rows = ranking.get("ranking") or []
-        if not rows:
-            return {"error": "Aucune donnée disponible pour ce classement."}
-        resolved_year = rows[0].get("year")
-        chart = {
-            "kind": "bar",
-            "title": title or f"{name} — {('année ' + str(resolved_year)) if resolved_year else 'dernière année'}",
-            "subtitle": unit or "",
-            "unit": unit or "",
-            "labels": [row["country"] for row in rows],
-            "series": [{
-                "label": name,
-                "data": [row["value"] for row in rows],
-                "color": _CHART_COLORS[0],
-            }],
-            "source": source,
-        }
-        return {"chart": chart}
-
-    if not countries:
-        return {"error": "Précise au moins un pays (nom ou code ISO3)."}
-    ts = get_indicator_timeseries(
-        conn, indicator, countries,
-        year_from=year_from, year_to=year_to, include_imputed=True,
-    )
-    if ts.get("error"):
-        return ts
-    series_map = ts.get("series") or {}
-    if not series_map:
-        return {"error": "Aucune donnée pour cette sélection."}
-
-    all_years = sorted({point["year"] for points in series_map.values() for point in points})
-    lookup = {
-        label: {point["year"]: point["value"] for point in points}
-        for label, points in series_map.items()
+    if base_chart is not None or modification is not None:
+        if base_chart is None or not modification:
+            return {
+                "error": "Pour modifier un graphique, fournis base_chart et modification."
+            }
+        return _mutate_chart_result(conn, base_chart, modification)
+    params = {
+        "kind": kind,
+        "indicator": indicator,
+        "countries": countries,
+        "year_from": year_from,
+        "year_to": year_to,
+        "year": year,
+        "top_n": top_n,
+        "order": order,
+        "indicator_x": indicator_x,
+        "indicator_y": indicator_y,
+        "indicator_size": indicator_size,
+        "title": title,
+        "orientation": orientation,
+        "locale": locale,
+        "theme": theme,
     }
-    series = [
-        {
-            "label": label,
-            "data": [lookup[label].get(y) for y in all_years],
-            "color": _CHART_COLORS[index % len(_CHART_COLORS)],
-        }
-        for index, label in enumerate(sorted(series_map))
-    ]
-    chart = {
-        "kind": "line",
-        "title": title or f"{name} — évolution",
-        "subtitle": unit or "",
-        "unit": unit or "",
-        "labels": [str(y) for y in all_years],
-        "series": series,
-        "source": source,
-    }
-    return {"chart": chart}
+    return _render_chart(conn, params)
 
 
 TOOL_SCHEMAS = [
@@ -1383,24 +2504,55 @@ TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "make_chart",
-            "description": "Génère un graphique interactif affiché dans la conversation (courbe, barres ou nuage de points), exportable en PNG et CSV. À utiliser dès que l'utilisateur demande un visuel, une courbe, un classement graphique ou une corrélation visuelle. Tu peux appeler cet outil ET continuer à répondre en texte.",
+            "description": (
+                "Génère un graphique interactif validé puis affiché dans la conversation, "
+                "exportable en PNG, SVG et CSV. Types : line, area, bar (verticale ou "
+                "horizontale), stacked_bar, scatter, bubble, heatmap, treemap, radar, "
+                "choropleth, kpi, table, ou auto (choix recommandé selon les données). "
+                "À utiliser dès que l'utilisateur demande un visuel, une courbe, un "
+                "classement graphique, une carte, un indicateur clé ou une corrélation. "
+                "Pour modifier un graphique précédent (« ajoute le Ghana », « en "
+                "histogramme », « en milliards »), rappelle make_chart avec base_chart "
+                "(la spec JSON précédente) et modification (l'instruction). Tu peux "
+                "appeler cet outil ET continuer à répondre en texte."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["line", "bar", "scatter"],
-                        "description": "line = évolution temporelle, bar = classement de pays, scatter = corrélation entre deux indicateurs",
+                        "enum": [
+                            "auto",
+                            "line",
+                            "area",
+                            "bar",
+                            "stacked_bar",
+                            "scatter",
+                            "bubble",
+                            "heatmap",
+                            "treemap",
+                            "radar",
+                            "choropleth",
+                            "kpi",
+                            "table",
+                        ],
+                        "description": "line/area = évolution ; bar = classement (orientation) ; stacked_bar = barres empilées ; scatter = corrélation ; bubble = corrélation à bulles (indicator_size) ; heatmap = pays × années ; treemap = répartition ; radar = comparaison de pays ; choropleth = carte ; kpi = indicateurs clés ; table = tableau ; auto = recommandation",
                     },
-                    "indicator": {"type": "string", "description": "Indicateur (code ou nom court) pour line et bar"},
-                    "countries": {"type": "array", "items": {"type": "string"}, "description": "Pays pour une courbe (max 6)"},
+                    "indicator": {"type": "string", "description": "Indicateur (code ou nom court) pour line, area, bar, stacked_bar, heatmap, treemap, radar, choropleth, kpi, table"},
+                    "countries": {"type": "array", "items": {"type": "string"}, "description": "Pays (noms ou codes ISO3) ; max 6 pour line/area, max 8 pour radar"},
                     "year_from": {"type": "integer"},
                     "year_to": {"type": "integer"},
-                    "year": {"type": "integer", "description": "Année précise (bar / scatter)"},
-                    "top_n": {"type": "integer", "description": "Nombre de pays pour bar, défaut 10"},
+                    "year": {"type": "integer", "description": "Année précise (bar, scatter, bubble, heatmap, choropleth, etc.)"},
+                    "top_n": {"type": "integer", "description": "Nombre de pays (classements, treemap, heatmap, kpi, table), défaut 10"},
                     "order": {"type": "string", "enum": ["desc", "asc"]},
-                    "indicator_x": {"type": "string", "description": "Axe X pour scatter"},
-                    "indicator_y": {"type": "string", "description": "Axe Y pour scatter"},
+                    "indicator_x": {"type": "string", "description": "Axe X pour scatter et bubble"},
+                    "indicator_y": {"type": "string", "description": "Axe Y pour scatter et bubble"},
+                    "indicator_size": {"type": "string", "description": "Indicateur de taille des bulles pour bubble"},
+                    "orientation": {"type": "string", "enum": ["vertical", "horizontal"], "description": "Orientation de bar ou stacked_bar"},
+                    "locale": {"type": "string", "enum": ["fr", "en"], "description": "Langue des libellés générés"},
+                    "theme": {"type": "string", "enum": ["light", "dark"], "description": "Palette accessible clair ou sombre"},
+                    "base_chart": {"type": "object", "description": "Spécification JSON d'un graphique précédent à modifier (avec modification)"},
+                    "modification": {"type": "string", "description": "Instruction de modification conversationnelle : « ajoute le Ghana », « retire le Ghana », « en histogramme », « en barres horizontales », « en courbe », « en milliards », « en millions », « tri croissant »"},
                     "title": {"type": "string", "description": "Titre affiché, optionnel"},
                 },
             },
@@ -1471,12 +2623,26 @@ _DISPATCH = {
 }
 
 
-def execute_tool(name: str, args: dict, conn: duckdb.DuckDBPyConnection) -> dict:
+def execute_tool(
+    name: str,
+    args: dict,
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    sql_budget: SQLAttemptBudget | None = None,
+) -> dict:
+    started = time.perf_counter()
     fn = _DISPATCH.get(name)
     if fn is None:
+        metrics.record_tool(str(name), "unknown", time.perf_counter() - started)
         return {"error": f"Outil inconnu : {name!r}"}
+    outcome = "ok"
     try:
+        if name == "run_sql" and sql_budget is not None:
+            return run_sql_tool(conn, **args, sql_budget=sql_budget)
         return fn(conn, **args)
     except Exception:
         logger.exception("Tool %r failed with args %r", name, args)
+        outcome = "internal_error"
         return {"error": f"Échec de l'outil {name!r} : erreur interne."}
+    finally:
+        metrics.record_tool(name, outcome, time.perf_counter() - started)

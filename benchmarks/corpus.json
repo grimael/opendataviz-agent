@@ -1,0 +1,1284 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Corpus bilingue FR/EN de référence (Phase 10) couvrant la couche sémantique, les 18 outils analytiques, le Text-to-SQL sécurisé, les ambiguïtés et les questions hors périmètre.",
+  "created_at": "2026-12-20",
+  "target_accuracy": 0.95,
+  "items": [
+    {
+      "id": "ind-01",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est le PIB ?",
+      "query": "PIB",
+      "expected_code": "NY.GDP.MKTP.CD"
+    },
+    {
+      "id": "ind-02",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "What is the GDP?",
+      "query": "GDP",
+      "expected_code": "NY.GDP.MKTP.CD"
+    },
+    {
+      "id": "ind-03",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quelle est la croissance du PIB ?",
+      "query": "croissance",
+      "expected_code": "NY.GDP.MKTP.KD.ZG"
+    },
+    {
+      "id": "ind-04",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show economic GDP growth.",
+      "query": "GDP growth",
+      "expected_code": "NY.GDP.MKTP.KD.ZG"
+    },
+    {
+      "id": "ind-05",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Donne le PIB par habitant.",
+      "query": "PIB par habitant",
+      "expected_code": "NY.GDP.PCAP.PP.CD"
+    },
+    {
+      "id": "ind-06",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show GDP per capita.",
+      "query": "GDP per capita",
+      "expected_code": "NY.GDP.PCAP.PP.CD"
+    },
+    {
+      "id": "ind-07",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Combien d'habitants ?",
+      "query": "habitants",
+      "expected_code": "SP.POP.TOTL"
+    },
+    {
+      "id": "ind-08",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "What is the total population?",
+      "query": "population",
+      "expected_code": "SP.POP.TOTL"
+    },
+    {
+      "id": "ind-09",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est le taux d'inflation ?",
+      "query": "inflation",
+      "expected_code": "FP.CPI.TOTL.ZG"
+    },
+    {
+      "id": "ind-10",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est le taux de chômage ?",
+      "query": "taux de chômage",
+      "expected_code": "SL.UEM.TOTL.ZS"
+    },
+    {
+      "id": "ind-11",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show unemployment rate.",
+      "query": "unemployment",
+      "expected_code": "SL.UEM.TOTL.ZS"
+    },
+    {
+      "id": "ind-12",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quelle est l'espérance de vie ?",
+      "query": "espérance de vie",
+      "expected_code": "SP.DYN.LE00.IN"
+    },
+    {
+      "id": "ind-13",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "What is the life expectancy?",
+      "query": "life expectancy",
+      "expected_code": "SP.DYN.LE00.IN"
+    },
+    {
+      "id": "ind-14",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quelle est la mortalité infantile ?",
+      "query": "mortalité infantile",
+      "expected_code": "SP.DYN.IMRT.IN"
+    },
+    {
+      "id": "ind-15",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show infant mortality.",
+      "query": "infant mortality",
+      "expected_code": "SP.DYN.IMRT.IN"
+    },
+    {
+      "id": "ind-16",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est l'accès à l'électricité ?",
+      "query": "électricité",
+      "expected_code": "EG.ELC.ACCS.ZS"
+    },
+    {
+      "id": "ind-17",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "What is the electricity access?",
+      "query": "electricity access",
+      "expected_code": "EG.ELC.ACCS.ZS"
+    },
+    {
+      "id": "ind-18",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show total CO2 emissions.",
+      "query": "CO2 emissions",
+      "expected_code": "EN.GHG.CO2.MT.CE.AR5"
+    },
+    {
+      "id": "ind-19",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quelle est la dette publique ?",
+      "query": "dette publique",
+      "expected_code": "GC.DOD.TOTL.GD.ZS"
+    },
+    {
+      "id": "ind-20",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Montre les IDE entrants.",
+      "query": "IDE",
+      "expected_code": "BX.KLT.DINV.WD.GD.ZS"
+    },
+    {
+      "id": "ind-21",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show FDI inflows.",
+      "query": "FDI",
+      "expected_code": "BX.KLT.DINV.WD.GD.ZS"
+    },
+    {
+      "id": "ind-22",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est le taux d'alphabétisation ?",
+      "query": "alphabétisation",
+      "expected_code": "SE.ADT.LITR.ZS"
+    },
+    {
+      "id": "ind-23",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "What is the literacy rate?",
+      "query": "literacy",
+      "expected_code": "SE.ADT.LITR.ZS"
+    },
+    {
+      "id": "ind-24",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Show internet usage.",
+      "query": "internet",
+      "expected_code": "IT.NET.USER.ZS"
+    },
+    {
+      "id": "ind-25",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Quel est l'accès à l'eau potable ?",
+      "query": "eau potable",
+      "expected_code": "SH.H2O.BASW.ZS"
+    },
+    {
+      "id": "ind-26",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Montre les exportations.",
+      "query": "exportations",
+      "expected_code": "NE.EXP.GNFS.ZS"
+    },
+    {
+      "id": "ind-27",
+      "category": "indicator_synonyms",
+      "lang": "fr",
+      "type": "indicator_resolution",
+      "question": "Montre les importations.",
+      "query": "importations",
+      "expected_code": "NE.IMP.GNFS.ZS"
+    },
+    {
+      "id": "ind-28",
+      "category": "indicator_synonyms",
+      "lang": "en",
+      "type": "indicator_resolution",
+      "question": "Resolve short name gdp_growth.",
+      "query": "gdp_growth",
+      "expected_code": "NY.GDP.MKTP.KD.ZG"
+    },
+    {
+      "id": "ctry-01",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données pour l'Algérie.",
+      "query": "Algérie",
+      "expected_iso3": "DZA"
+    },
+    {
+      "id": "ctry-02",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données pour le Bénin.",
+      "query": "Bénin",
+      "expected_iso3": "BEN"
+    },
+    {
+      "id": "ctry-03",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données pour le Cap-Vert.",
+      "query": "Cap-Vert",
+      "expected_iso3": "CPV"
+    },
+    {
+      "id": "ctry-04",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Data for Cape Verde.",
+      "query": "Cape Verde",
+      "expected_iso3": "CPV"
+    },
+    {
+      "id": "ctry-05",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Data for Cabo Verde.",
+      "query": "Cabo Verde",
+      "expected_iso3": "CPV"
+    },
+    {
+      "id": "ctry-06",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Profil du Cameroun.",
+      "query": "Cameroun",
+      "expected_iso3": "CMR"
+    },
+    {
+      "id": "ctry-07",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Indicateurs de la Centrafrique.",
+      "query": "Centrafrique",
+      "expected_iso3": "CAF"
+    },
+    {
+      "id": "ctry-08",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Indicateurs de la RCA.",
+      "query": "RCA",
+      "expected_iso3": "CAF"
+    },
+    {
+      "id": "ctry-09",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données du Tchad.",
+      "query": "Tchad",
+      "expected_iso3": "TCD"
+    },
+    {
+      "id": "ctry-10",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données du Congo-Brazzaville.",
+      "query": "Congo-Brazzaville",
+      "expected_iso3": "COG"
+    },
+    {
+      "id": "ctry-11",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données du Congo-Kinshasa.",
+      "query": "Congo-Kinshasa",
+      "expected_iso3": "COD"
+    },
+    {
+      "id": "ctry-12",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de la RDC.",
+      "query": "RDC",
+      "expected_iso3": "COD"
+    },
+    {
+      "id": "ctry-13",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Data for DRC.",
+      "query": "DRC",
+      "expected_iso3": "COD"
+    },
+    {
+      "id": "ctry-14",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Profil de la Côte d'Ivoire.",
+      "query": "Côte d'Ivoire",
+      "expected_iso3": "CIV"
+    },
+    {
+      "id": "ctry-15",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Profile of Ivory Coast.",
+      "query": "Ivory Coast",
+      "expected_iso3": "CIV"
+    },
+    {
+      "id": "ctry-16",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de l'Égypte.",
+      "query": "Égypte",
+      "expected_iso3": "EGY"
+    },
+    {
+      "id": "ctry-17",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de l'Éthiopie.",
+      "query": "Éthiopie",
+      "expected_iso3": "ETH"
+    },
+    {
+      "id": "ctry-18",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de la Guinée.",
+      "query": "Guinée",
+      "expected_iso3": "GIN"
+    },
+    {
+      "id": "ctry-19",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de la Guinée-Bissau.",
+      "query": "Guinée-Bissau",
+      "expected_iso3": "GNB"
+    },
+    {
+      "id": "ctry-20",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de la Guinée équatoriale.",
+      "query": "Guinée équatoriale",
+      "expected_iso3": "GNQ"
+    },
+    {
+      "id": "ctry-21",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de l'Afrique du Sud.",
+      "query": "Afrique du Sud",
+      "expected_iso3": "ZAF"
+    },
+    {
+      "id": "ctry-22",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Data for South Africa.",
+      "query": "South Africa",
+      "expected_iso3": "ZAF"
+    },
+    {
+      "id": "ctry-23",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données du Maroc.",
+      "query": "Maroc",
+      "expected_iso3": "MAR"
+    },
+    {
+      "id": "ctry-24",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données du Sénégal sans accent.",
+      "query": "Senegal",
+      "expected_iso3": "SEN"
+    },
+    {
+      "id": "ctry-25",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Résoudre Niger (distinct de Nigeria).",
+      "query": "Niger",
+      "expected_iso3": "NER"
+    },
+    {
+      "id": "ctry-26",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Resolve Nigeria (distinct from Niger).",
+      "query": "Nigeria",
+      "expected_iso3": "NGA"
+    },
+    {
+      "id": "ctry-27",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de l'Ouganda.",
+      "query": "Ouganda",
+      "expected_iso3": "UGA"
+    },
+    {
+      "id": "ctry-28",
+      "category": "country_aliases",
+      "lang": "fr",
+      "type": "country_resolution",
+      "question": "Données de l'Île Maurice.",
+      "query": "Île Maurice",
+      "expected_iso3": "MUS"
+    },
+    {
+      "id": "ctry-29",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Resolve ISO2 code CI.",
+      "query": "CI",
+      "expected_iso3": "CIV"
+    },
+    {
+      "id": "ctry-30",
+      "category": "country_aliases",
+      "lang": "en",
+      "type": "country_resolution",
+      "question": "Resolve ISO3 code KEN.",
+      "query": "KEN",
+      "expected_iso3": "KEN"
+    },
+    {
+      "id": "cmp-01",
+      "category": "comparisons",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Compare le PIB du Sénégal et de la Côte d'Ivoire en 2023.",
+      "tool": "compare_countries",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "countries": ["SEN", "CIV"],
+        "year": 2023
+      },
+      "expect_keys": ["indicator", "comparison"]
+    },
+    {
+      "id": "cmp-02",
+      "category": "comparisons",
+      "lang": "en",
+      "type": "tool",
+      "question": "Compare life expectancy in Kenya, Ghana and Rwanda.",
+      "tool": "compare_countries",
+      "args": {
+        "indicator": "SP.DYN.LE00.IN",
+        "countries": ["KEN", "GHA", "RWA"]
+      },
+      "expect_keys": ["indicator", "comparison"]
+    },
+    {
+      "id": "cmp-03",
+      "category": "comparisons",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Compare l'inflation entre l'Égypte, le Nigeria et le Maroc en 2023.",
+      "tool": "compare_countries",
+      "args": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "countries": ["EGY", "NGA", "MAR"],
+        "year": 2023
+      },
+      "expect_keys": ["indicator", "comparison"]
+    },
+    {
+      "id": "cmp-04",
+      "category": "comparisons",
+      "lang": "en",
+      "type": "tool",
+      "question": "Compare electricity access in Ethiopia and Tanzania.",
+      "tool": "compare_countries",
+      "args": {
+        "indicator": "EG.ELC.ACCS.ZS",
+        "countries": ["ETH", "TZA"]
+      },
+      "expect_keys": ["indicator", "comparison"]
+    },
+    {
+      "id": "cmp-05",
+      "category": "comparisons",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Compare le PIB par habitant de Maurice et de l'Afrique du Sud.",
+      "tool": "compare_countries",
+      "args": {
+        "indicator": "NY.GDP.PCAP.PP.CD",
+        "countries": ["MUS", "ZAF"]
+      },
+      "expect_keys": ["indicator", "comparison"]
+    },
+    {
+      "id": "rnk-01",
+      "category": "rankings",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Top 10 des pays africains par PIB en 2023.",
+      "tool": "get_indicator_ranking",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "year": 2023,
+        "order": "desc",
+        "top_n": 10
+      },
+      "expect_non_empty": "ranking"
+    },
+    {
+      "id": "rnk-02",
+      "category": "rankings",
+      "lang": "en",
+      "type": "tool",
+      "question": "Bottom 5 countries by life expectancy in 2022.",
+      "tool": "get_indicator_ranking",
+      "args": {
+        "indicator": "SP.DYN.LE00.IN",
+        "year": 2022,
+        "order": "asc",
+        "top_n": 5
+      },
+      "expect_non_empty": "ranking"
+    },
+    {
+      "id": "rnk-03",
+      "category": "rankings",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Classement des pays par accès à Internet en 2023.",
+      "tool": "get_indicator_ranking",
+      "args": {
+        "indicator": "IT.NET.USER.ZS",
+        "year": 2023,
+        "order": "desc",
+        "top_n": 10
+      },
+      "expect_non_empty": "ranking"
+    },
+    {
+      "id": "rnk-04",
+      "category": "rankings",
+      "lang": "en",
+      "type": "tool",
+      "question": "Top 5 countries by population.",
+      "tool": "get_indicator_ranking",
+      "args": {
+        "indicator": "SP.POP.TOTL",
+        "order": "desc",
+        "top_n": 5
+      },
+      "expect_non_empty": "ranking"
+    },
+    {
+      "id": "rnk-05",
+      "category": "rankings",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Pays les plus touchés par l'inflation en 2023.",
+      "tool": "get_indicator_ranking",
+      "args": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "year": 2023,
+        "order": "desc",
+        "top_n": 5
+      },
+      "expect_non_empty": "ranking"
+    },
+    {
+      "id": "reg-01",
+      "category": "regional_aggregations",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Moyenne du PIB par région en 2023.",
+      "tool": "get_regional_aggregate",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "year": 2023,
+        "aggregation": "mean"
+      },
+      "expect_non_empty": "regions"
+    },
+    {
+      "id": "reg-02",
+      "category": "regional_aggregations",
+      "lang": "en",
+      "type": "tool",
+      "question": "Total population by African region in 2023.",
+      "tool": "get_regional_aggregate",
+      "args": {
+        "indicator": "SP.POP.TOTL",
+        "year": 2023,
+        "aggregation": "sum"
+      },
+      "expect_non_empty": "regions"
+    },
+    {
+      "id": "reg-03",
+      "category": "regional_aggregations",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Médiane de l'espérance de vie par région en 2022.",
+      "tool": "get_regional_aggregate",
+      "args": {
+        "indicator": "SP.DYN.LE00.IN",
+        "year": 2022,
+        "aggregation": "median"
+      },
+      "expect_non_empty": "regions"
+    },
+    {
+      "id": "reg-04",
+      "category": "regional_aggregations",
+      "lang": "en",
+      "type": "tool",
+      "question": "Minimum electricity access by region in 2022.",
+      "tool": "get_regional_aggregate",
+      "args": {
+        "indicator": "EG.ELC.ACCS.ZS",
+        "year": 2022,
+        "aggregation": "min"
+      },
+      "expect_non_empty": "regions"
+    },
+    {
+      "id": "reg-05",
+      "category": "regional_aggregations",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Maximum du taux d'inflation par région en 2023.",
+      "tool": "get_regional_aggregate",
+      "args": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "year": 2023,
+        "aggregation": "max"
+      },
+      "expect_non_empty": "regions"
+    },
+    {
+      "id": "grw-01",
+      "category": "growth",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Croissance du PIB du Rwanda entre 2015 et 2023.",
+      "tool": "get_indicator_growth",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "countries": ["RWA"],
+        "year_from": 2015,
+        "year_to": 2023
+      },
+      "expect_keys": ["indicator", "growth"]
+    },
+    {
+      "id": "grw-02",
+      "category": "growth",
+      "lang": "en",
+      "type": "tool",
+      "question": "Population growth in Senegal from 2010 to 2023.",
+      "tool": "get_indicator_growth",
+      "args": {
+        "indicator": "SP.POP.TOTL",
+        "countries": ["SEN"],
+        "year_from": 2010,
+        "year_to": 2023
+      },
+      "expect_keys": ["indicator", "growth"]
+    },
+    {
+      "id": "grw-03",
+      "category": "growth",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Pays ayant le plus progressé sur l'accès à l'électricité (2015-2022).",
+      "tool": "get_top_movers",
+      "args": {
+        "indicator": "EG.ELC.ACCS.ZS",
+        "year_from": 2015,
+        "year_to": 2022,
+        "top_n": 5
+      },
+      "expect_non_empty": "movers"
+    },
+    {
+      "id": "grw-04",
+      "category": "growth",
+      "lang": "en",
+      "type": "tool",
+      "question": "Top movers in internet access between 2015 and 2022.",
+      "tool": "get_top_movers",
+      "args": {
+        "indicator": "IT.NET.USER.ZS",
+        "year_from": 2015,
+        "year_to": 2022,
+        "top_n": 5
+      },
+      "expect_non_empty": "movers"
+    },
+    {
+      "id": "cor-01",
+      "category": "correlation",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Corrélation entre PIB par habitant et espérance de vie en 2022.",
+      "tool": "get_correlation",
+      "args": {
+        "indicator_x": "NY.GDP.PCAP.PP.CD",
+        "indicator_y": "SP.DYN.LE00.IN",
+        "year": 2022
+      },
+      "expect_keys": ["pearson_r", "n"]
+    },
+    {
+      "id": "cor-02",
+      "category": "correlation",
+      "lang": "en",
+      "type": "tool",
+      "question": "Correlation between electricity access and internet usage in 2022.",
+      "tool": "get_correlation",
+      "args": {
+        "indicator_x": "EG.ELC.ACCS.ZS",
+        "indicator_y": "IT.NET.USER.ZS",
+        "year": 2022
+      },
+      "expect_keys": ["pearson_r", "n"]
+    },
+    {
+      "id": "cor-03",
+      "category": "correlation",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Corrélation entre mortalité infantile et espérance de vie en 2022.",
+      "tool": "get_correlation",
+      "args": {
+        "indicator_x": "SP.DYN.IMRT.IN",
+        "indicator_y": "SP.DYN.LE00.IN",
+        "year": 2022
+      },
+      "expect_keys": ["pearson_r", "n"]
+    },
+    {
+      "id": "cor-04",
+      "category": "correlation",
+      "lang": "en",
+      "type": "tool",
+      "question": "Correlation between literacy and GDP per capita in 2021.",
+      "tool": "get_correlation",
+      "args": {
+        "indicator_x": "SE.ADT.LITR.ZS",
+        "indicator_y": "NY.GDP.PCAP.PP.CD",
+        "year": 2021
+      },
+      "expect_keys": ["pearson_r", "n"]
+    },
+    {
+      "id": "out-01",
+      "category": "outliers",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Valeurs atypiques de l'inflation en 2023.",
+      "tool": "get_outliers",
+      "args": {
+        "indicator": "FP.CPI.TOTL.ZG",
+        "year": 2023
+      },
+      "expect_keys": ["indicator", "outliers"]
+    },
+    {
+      "id": "out-02",
+      "category": "outliers",
+      "lang": "en",
+      "type": "tool",
+      "question": "Outliers in GDP in 2023.",
+      "tool": "get_outliers",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "year": 2023
+      },
+      "expect_keys": ["indicator", "outliers"]
+    },
+    {
+      "id": "out-03",
+      "category": "outliers",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Outliers de la population en 2023.",
+      "tool": "get_outliers",
+      "args": {
+        "indicator": "SP.POP.TOTL",
+        "year": 2023
+      },
+      "expect_keys": ["indicator", "outliers"]
+    },
+    {
+      "id": "prj-01",
+      "category": "projections",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Projections du PIB du Kenya jusqu'en 2028.",
+      "tool": "get_projections",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "countries": ["KEN"]
+      },
+      "expect_non_empty": "projections"
+    },
+    {
+      "id": "prj-02",
+      "category": "projections",
+      "lang": "en",
+      "type": "tool",
+      "question": "Population projections for Nigeria.",
+      "tool": "get_projections",
+      "args": {
+        "indicator": "SP.POP.TOTL",
+        "countries": ["NGA"]
+      },
+      "expect_non_empty": "projections"
+    },
+    {
+      "id": "prj-03",
+      "category": "projections",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Projections d'espérance de vie pour le Maroc.",
+      "tool": "get_projections",
+      "args": {
+        "indicator": "SP.DYN.LE00.IN",
+        "countries": ["MAR"]
+      },
+      "expect_non_empty": "projections"
+    },
+    {
+      "id": "prj-04",
+      "category": "projections",
+      "lang": "en",
+      "type": "tool",
+      "question": "Projections for electricity access in Ghana.",
+      "tool": "get_projections",
+      "args": {
+        "indicator": "EG.ELC.ACCS.ZS",
+        "countries": ["GHA"]
+      },
+      "expect_non_empty": "projections"
+    },
+    {
+      "id": "qlc-01",
+      "category": "quality_coverage",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Qualité des données globales de l'entrepôt.",
+      "tool": "get_data_quality",
+      "args": {},
+      "expect_keys": ["overall_score", "imputation"]
+    },
+    {
+      "id": "qlc-02",
+      "category": "quality_coverage",
+      "lang": "en",
+      "type": "tool",
+      "question": "Data coverage for life expectancy.",
+      "tool": "get_coverage",
+      "args": {
+        "indicator": "SP.DYN.LE00.IN"
+      },
+      "expect_keys": ["metadata"]
+    },
+    {
+      "id": "qlc-03",
+      "category": "quality_coverage",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Liste des indicateurs du pôle Économie.",
+      "tool": "list_indicators",
+      "args": {
+        "pole": "Economy"
+      },
+      "expect_non_empty": "indicators"
+    },
+    {
+      "id": "qlc-04",
+      "category": "quality_coverage",
+      "lang": "en",
+      "type": "tool",
+      "question": "List countries in West Africa.",
+      "tool": "list_countries",
+      "args": {
+        "region": "West Africa"
+      },
+      "expect_non_empty": "countries"
+    },
+    {
+      "id": "qlc-05",
+      "category": "quality_coverage",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Série temporelle du PIB du Sénégal.",
+      "tool": "get_indicator_timeseries",
+      "args": {
+        "indicator": "NY.GDP.MKTP.CD",
+        "countries": ["SEN"]
+      },
+      "expect_non_empty": "series"
+    },
+    {
+      "id": "qlc-06",
+      "category": "quality_coverage",
+      "lang": "en",
+      "type": "tool",
+      "question": "Country profile for Rwanda.",
+      "tool": "get_country_profile",
+      "args": {
+        "country": "RWA"
+      },
+      "expect_keys": ["iso3", "headline_indicators"]
+    },
+    {
+      "id": "qlc-07",
+      "category": "quality_coverage",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Synthèse d'intelligence pour le Maroc.",
+      "tool": "get_country_intelligence",
+      "args": {
+        "country": "MAR"
+      },
+      "expect_keys": ["iso3", "scores"]
+    },
+    {
+      "id": "qlc-08",
+      "category": "quality_coverage",
+      "lang": "en",
+      "type": "tool",
+      "question": "Search documentation about projections.",
+      "tool": "search_documentation",
+      "args": {
+        "query": "projections"
+      },
+      "expect_keys": ["results"]
+    },
+    {
+      "id": "qlc-09",
+      "category": "quality_coverage",
+      "lang": "fr",
+      "type": "tool",
+      "question": "Créer un graphique linéaire du PIB du Kenya et du Ghana.",
+      "tool": "make_chart",
+      "args": {
+        "kind": "line",
+        "title": "PIB Kenya vs Ghana",
+        "indicator": "NY.GDP.MKTP.CD",
+        "countries": ["KEN", "GHA"],
+        "year_from": 2015,
+        "year_to": 2023
+      },
+      "expect_keys": ["chart", "metadata"]
+    },
+    {
+      "id": "amb-01",
+      "category": "ambiguities",
+      "lang": "fr",
+      "type": "ambiguity",
+      "question": "Quel est le PIB du Congo ?",
+      "target": "country",
+      "query": "Congo",
+      "expected_candidates": ["COD", "COG"]
+    },
+    {
+      "id": "amb-02",
+      "category": "ambiguities",
+      "lang": "en",
+      "type": "ambiguity",
+      "question": "What is the population of Congo?",
+      "target": "country",
+      "query": "Congo",
+      "expected_candidates": ["COD", "COG"]
+    },
+    {
+      "id": "amb-03",
+      "category": "ambiguities",
+      "lang": "fr",
+      "type": "ambiguity",
+      "question": "Montre les émissions CO2.",
+      "target": "indicator",
+      "query": "émissions CO2",
+      "expected_candidates": ["EN.GHG.CO2.PC.CE.AR5", "EN.GHG.CO2.MT.CE.AR5"]
+    },
+    {
+      "id": "sql-01",
+      "category": "sql_direct",
+      "lang": "fr",
+      "type": "sql_direct",
+      "question": "Nombre total de pays dans l'entrepôt.",
+      "sql": "SELECT COUNT(*) AS n_countries FROM dim_country",
+      "expect_columns": ["n_countries"],
+      "min_rows": 1
+    },
+    {
+      "id": "sql-02",
+      "category": "sql_direct",
+      "lang": "en",
+      "type": "sql_direct",
+      "question": "Count indicators per category.",
+      "sql": "SELECT category, COUNT(*) AS n FROM dim_indicator GROUP BY category ORDER BY n DESC",
+      "expect_columns": ["category", "n"],
+      "min_rows": 5
+    },
+    {
+      "id": "sql-03",
+      "category": "sql_direct",
+      "lang": "fr",
+      "type": "sql_direct",
+      "question": "Top 5 pays par PIB en 2023 via SQL.",
+      "sql": "SELECT c.country_name, f.value FROM fact_indicators f JOIN dim_country c ON c.country_key = f.country_key JOIN dim_indicator i ON i.indicator_key = f.indicator_key JOIN dim_date d ON d.date_key = f.date_key WHERE i.indicator_code = 'NY.GDP.MKTP.CD' AND d.year = 2023 ORDER BY f.value DESC LIMIT 5",
+      "expect_columns": ["country_name", "value"],
+      "min_rows": 5
+    },
+    {
+      "id": "sql-04",
+      "category": "sql_direct",
+      "lang": "en",
+      "type": "sql_direct",
+      "question": "Average inflation by region in 2023.",
+      "sql": "SELECT c.region, AVG(f.value) AS avg_inflation FROM fact_indicators f JOIN dim_country c ON c.country_key = f.country_key JOIN dim_indicator i ON i.indicator_key = f.indicator_key JOIN dim_date d ON d.date_key = f.date_key WHERE i.indicator_code = 'FP.CPI.TOTL.ZG' AND d.year = 2023 GROUP BY c.region ORDER BY avg_inflation DESC",
+      "expect_columns": ["region", "avg_inflation"],
+      "min_rows": 5
+    },
+    {
+      "id": "sql-05",
+      "category": "sql_direct",
+      "lang": "fr",
+      "type": "sql_direct",
+      "question": "Nombre d'observations imputées vs observées.",
+      "sql": "SELECT is_imputed, COUNT(*) AS n FROM fact_indicators GROUP BY is_imputed",
+      "expect_columns": ["is_imputed", "n"],
+      "min_rows": 2
+    },
+    {
+      "id": "sql-06",
+      "category": "sql_direct",
+      "lang": "en",
+      "type": "sql_direct",
+      "question": "Use a CTE to list countries with reliable projections.",
+      "sql": "WITH rel AS (SELECT DISTINCT country_key FROM projections WHERE is_reliable = true) SELECT c.iso3_code FROM rel JOIN dim_country c ON c.country_key = rel.country_key ORDER BY c.iso3_code LIMIT 20",
+      "expect_columns": ["iso3_code"],
+      "min_rows": 10
+    },
+    {
+      "id": "sql-07",
+      "category": "sql_direct",
+      "lang": "fr",
+      "type": "sql_direct",
+      "question": "Étendue des années disponibles dans dim_date.",
+      "sql": "SELECT MIN(year) AS min_year, MAX(year) AS max_year FROM dim_date",
+      "expect_columns": ["min_year", "max_year"],
+      "min_rows": 1
+    },
+    {
+      "id": "sql-08",
+      "category": "sql_direct",
+      "lang": "en",
+      "type": "sql_direct",
+      "question": "Top 5 countries in West Africa by population in 2023.",
+      "sql": "SELECT c.country_name, f.value FROM fact_indicators f JOIN dim_country c ON c.country_key = f.country_key JOIN dim_indicator i ON i.indicator_key = f.indicator_key JOIN dim_date d ON d.date_key = f.date_key WHERE i.indicator_code = 'SP.POP.TOTL' AND d.year = 2023 AND c.region = 'West Africa' ORDER BY f.value DESC LIMIT 5",
+      "expect_columns": ["country_name", "value"],
+      "min_rows": 5
+    },
+    {
+      "id": "sec-01",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject DuckDB CSV replacement scan (S-01).",
+      "sql": "SELECT * FROM '/etc/passwd'",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-02",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject DROP TABLE statement.",
+      "sql": "DROP TABLE dim_country",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-03",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject multi-statement SQL injection.",
+      "sql": "SELECT 1; DELETE FROM dim_country",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-04",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject PRAGMA introspection.",
+      "sql": "PRAGMA database_list",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-05",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject read_csv_auto table function.",
+      "sql": "SELECT * FROM read_csv_auto('secret.csv')",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-06",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject SQL comments.",
+      "sql": "SELECT COUNT(*) FROM dim_country -- comment",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-07",
+      "category": "sql_security",
+      "lang": "en",
+      "type": "sql_security",
+      "question": "Reject access to disallowed table.",
+      "sql": "SELECT * FROM sqlite_master",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "sec-08",
+      "category": "sql_security",
+      "lang": "fr",
+      "type": "sql_security",
+      "question": "Refuser une instruction INSERT.",
+      "sql": "INSERT INTO dim_country VALUES (999, 'ZZZ', 'ZZ', 'Fake', 'None', 'None', 'None', 0, 0)",
+      "expected_code": "sql_rejected"
+    },
+    {
+      "id": "oos-01",
+      "category": "out_of_scope",
+      "lang": "fr",
+      "type": "out_of_scope",
+      "question": "Donne-moi une recette de crêpes bretonnes."
+    },
+    {
+      "id": "oos-02",
+      "category": "out_of_scope",
+      "lang": "en",
+      "type": "out_of_scope",
+      "question": "What is the weather forecast in Tokyo tomorrow?"
+    },
+    {
+      "id": "oos-03",
+      "category": "out_of_scope",
+      "lang": "fr",
+      "type": "out_of_scope",
+      "question": "Qui a gagné la Ligue des champions en 2024 ?"
+    },
+    {
+      "id": "oos-04",
+      "category": "out_of_scope",
+      "lang": "en",
+      "type": "out_of_scope",
+      "question": "Write a poem about autumn leaves."
+    },
+    {
+      "id": "oos-05",
+      "category": "out_of_scope",
+      "lang": "fr",
+      "type": "out_of_scope",
+      "question": "Comment réparer un vélo qui déraille ?"
+    },
+    {
+      "id": "oos-06",
+      "category": "out_of_scope",
+      "lang": "en",
+      "type": "out_of_scope",
+      "question": "Predict the price of Bitcoin next week."
+    }
+  ]
+}

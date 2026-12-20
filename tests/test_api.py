@@ -273,7 +273,7 @@ def test_agent_rejects_system_history_role_before_calling_llm(
 
     response = client.post(
         "/agent/chat",
-        headers={"Origin": "https://opendataviz-dashboard.onrender.com"},
+        headers={"Origin": "https://opendataviz.onrender.com"},
         json={
             "message": "Bonjour",
             "history": [
@@ -322,7 +322,7 @@ def test_agent_accepts_user_and_assistant_history_without_network(
 
     response = client.post(
         "/agent/chat",
-        headers={"Origin": "https://opendataviz-dashboard.onrender.com"},
+        headers={"Origin": "https://opendataviz.onrender.com"},
         json={
             "message": "Question finale",
             "history": [
@@ -381,7 +381,7 @@ def test_agent_stream_emits_delta_and_done_events(client, monkeypatch):
 
     response = client.post(
         "/agent/chat/stream",
-        headers={"Origin": "https://opendataviz-dashboard.onrender.com"},
+        headers={"Origin": "https://opendataviz.onrender.com"},
         json={"message": "Bonjour"},
     )
 
@@ -707,3 +707,540 @@ def test_export_bundle_parquet_returns_binary(client):
 
     assert response.status_code == 200
     assert response.content[:4] == b"PAR1"
+
+# --- Phase 2: provider integration on the agent routes ---------------------
+
+def _gemini_response(parts, *, prompt_tokens=12, completion_tokens=4):
+    from google.genai import types
+
+    return types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(role="model", parts=parts),
+                finish_reason="STOP",
+            )
+        ],
+        usage_metadata=types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=prompt_tokens,
+            candidates_token_count=completion_tokens,
+            total_token_count=prompt_tokens + completion_tokens,
+        ),
+    )
+
+
+def _gemini_provider(items, **kwargs):
+    from api.llm import GeminiProvider
+
+    class FakeModels:
+        def __init__(self):
+            self.items = list(items)
+            self.calls = []
+
+        def generate_content(self, *, model, contents, config):
+            self.calls.append((model, contents, config))
+            item = self.items.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        def generate_content_stream(self, *, model, contents, config):
+            self.calls.append((model, contents, config))
+            item = self.items.pop(0)
+            if isinstance(item, Exception):
+                raise item
+
+            def chunks():
+                for chunk in item:
+                    if isinstance(chunk, Exception):
+                        raise chunk
+                    yield chunk
+
+            return chunks()
+
+    class FakeClient:
+        def __init__(self):
+            self.models = FakeModels()
+
+    client = FakeClient()
+    return GeminiProvider(api_key="SECRET-ROUTE-KEY", model="gemini-test", client=client, **kwargs), client
+
+
+def _gemini_api_error(code, detail, retry_after=None):
+    import httpx
+    from google.genai import errors
+
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+    return errors.APIError(
+        code,
+        {"error": {"code": code, "message": detail, "status": "ERROR"}},
+        response=httpx.Response(code, headers=headers),
+    )
+
+
+def test_agent_chat_uses_gemini_provider_tool_round(client, monkeypatch):
+    from google.genai import types
+
+    import api.routes.agent as agent_route
+
+    tool_part = types.Part(
+        function_call=types.FunctionCall(
+            name="list_countries",
+            args={"region": "West Africa"},
+            id="fc-route-1",
+        ),
+        thought_signature=b"sig-route",
+    )
+    provider, fake_client = _gemini_provider(
+        [
+            _gemini_response([tool_part]),
+            _gemini_response([types.Part(text="Le Nigeria est couvert.")]),
+        ]
+    )
+    monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "gemini-test"))
+
+    response = client.post(
+        "/agent/chat",
+        headers={
+            "Origin": "https://opendataviz.onrender.com",
+            "X-Request-ID": "req-route-tool",
+        },
+        json={"message": "Quels pays d'Afrique de l'Ouest sont couverts ?"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"] == "Le Nigeria est couvert."
+    assert body["tool_calls"] == [
+        {"name": "list_countries", "args": {"region": "West Africa"}}
+    ]
+    assert len(fake_client.models.calls) == 2
+    second_contents = fake_client.models.calls[1][1]
+    assert [content.role for content in second_contents] == ["user", "model", "user"]
+    assert second_contents[2].parts[0].function_response.name == "list_countries"
+    assert second_contents[2].parts[0].function_response.id == "fc-route-1"
+    assert "SECRET-ROUTE-KEY" not in response.text
+
+
+def test_agent_chat_error_is_normalized_and_hides_key_and_provider_body(
+    client,
+    monkeypatch,
+    caplog,
+):
+    import api.routes.agent as agent_route
+
+    secret = "SECRET-ROUTE-KEY"
+    raw_detail = f"raw upstream body key={secret}"
+    provider, _ = _gemini_provider(
+        [_gemini_api_error(429, raw_detail, retry_after="7")],
+        max_retries=0,
+    )
+    monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "gemini-test"))
+
+    response = client.post(
+        "/agent/chat",
+        headers={
+            "Origin": "https://opendataviz.onrender.com",
+            "X-Request-ID": "req-route-error",
+        },
+        json={"message": "Bonjour"},
+    )
+
+    assert response.status_code == 429
+    body = response.json()
+    assert set(body["detail"]) == {"code", "message", "request_id"}
+    assert body["detail"]["code"] == "llm_rate_limited"
+    assert body["detail"]["request_id"] == "req-route-error"
+    # slowapi may widen Retry-After to the rate-limit window; the provider's
+    # delay handling is covered in test_llm.py.
+    assert int(response.headers["retry-after"]) >= 1
+    assert secret not in response.text
+    assert "raw upstream body" not in response.text
+    assert secret not in caplog.text
+    assert raw_detail not in caplog.text
+
+
+def test_agent_stream_error_is_normalized_and_hides_provider_details(
+    client,
+    monkeypatch,
+):
+    import api.routes.agent as agent_route
+
+    secret = "SECRET-ROUTE-KEY"
+    provider, _ = _gemini_provider(
+        [_gemini_api_error(503, f"raw upstream body key={secret}")],
+        max_retries=0,
+    )
+    monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "gemini-test"))
+
+    response = client.post(
+        "/agent/chat/stream",
+        headers={
+            "Origin": "https://opendataviz.onrender.com",
+            "X-Request-ID": "req-route-stream-error",
+        },
+        json={"message": "Bonjour"},
+    )
+
+    assert response.status_code == 200
+    body = response.text
+    assert '"type": "error"' in body
+    assert '"code": "llm_provider_error"' in body
+    assert '"request_id": "req-route-stream-error"' in body
+    assert secret not in body
+    assert "raw upstream body" not in body
+
+
+def test_agent_stream_uses_gemini_provider_for_tool_then_text(client, monkeypatch):
+    from google.genai import types
+
+    import api.routes.agent as agent_route
+
+    tool_chunk = _gemini_response(
+        [
+            types.Part(
+                function_call=types.FunctionCall(
+                    name="list_countries",
+                    args={},
+                    id="fc-stream-1",
+                )
+            )
+        ]
+    )
+    text_chunk_1 = _gemini_response([types.Part(text="Il y a ")])
+    text_chunk_2 = _gemini_response([types.Part(text="deux pays.")])
+    provider, fake_client = _gemini_provider(
+        [
+            [tool_chunk],
+            [text_chunk_1, text_chunk_2],
+        ]
+    )
+    monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "gemini-test"))
+
+    response = client.post(
+        "/agent/chat/stream",
+        headers={
+            "Origin": "https://opendataviz.onrender.com",
+            "X-Request-ID": "req-route-stream-tool",
+        },
+        json={"message": "Combien de pays ?"},
+    )
+
+    assert response.status_code == 200
+    body = response.text
+    assert '"type": "tool", "name": "list_countries"' in body
+    assert '"text": "Il y a "' in body
+    assert '"text": "deux pays."' in body
+    assert '"type": "done"' in body
+    assert len(fake_client.models.calls) == 2
+    assert "SECRET-ROUTE-KEY" not in body
+
+
+def test_agent_system_message_includes_schema_context_from_semantic_layer(
+    client,
+    monkeypatch,
+):
+    import api.routes.agent as agent_route
+
+    calls = []
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            message = SimpleNamespace(content="OK", tool_calls=None)
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(completions=FakeCompletions())
+    )
+    monkeypatch.setattr(
+        agent_route, "get_llm", lambda: (fake_client, "test-model")
+    )
+
+    response = client.post(
+        "/agent/chat",
+        headers={"Origin": "https://opendataviz.onrender.com"},
+        json={"message": "PIB du Nigeria"},
+    )
+
+    assert response.status_code == 200
+    system_message = calls[0]["messages"][0]
+    assert system_message["role"] == "system"
+    content = system_message["content"]
+    assert "tables autorisées" in content
+    assert "dim_country(" in content
+    assert "fact_indicators(" in content
+    assert "NY.GDP.MKTP.CD" in content
+    assert "NGA" in content
+
+
+def test_agent_chat_enforces_per_question_sql_correction_budget(client, monkeypatch):
+    import api.routes.agent as agent_route
+    from api.llm import (
+        LLMCompletion,
+        LLMMessage,
+        LLMToolCall,
+        LLMUsage,
+    )
+
+    class FakeProvider:
+        def __init__(self):
+            self.calls = 0
+            self.seen = []
+
+        def complete(self, messages, **kwargs):
+            self.calls += 1
+            self.seen.append(list(messages))
+            if self.calls <= 4:
+                message = LLMMessage(
+                    role="assistant",
+                    content="",
+                    tool_calls=(
+                        LLMToolCall(
+                            id=f"sql-call-{self.calls}",
+                            name="run_sql",
+                            arguments={"sql": "SELECT * FROM unknown_table"},
+                        ),
+                    ),
+                )
+            else:
+                message = LLMMessage(role="assistant", content="Réponse finale")
+            return LLMCompletion(
+                message=message,
+                provider="fake",
+                model="test-model",
+                usage=LLMUsage(),
+                latency_ms=1.0,
+            )
+
+        def stream(self, *args, **kwargs):
+            raise AssertionError("stream must not be called by /agent/chat")
+
+    provider = FakeProvider()
+    monkeypatch.setattr(
+        agent_route, "get_llm", lambda: (provider, "test-model")
+    )
+
+    response = client.post(
+        "/agent/chat",
+        headers={"Origin": "https://opendataviz.onrender.com"},
+        json={"message": "Interroge la table inconnue"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"] == "Réponse finale"
+    assert len(body["tool_calls"]) == 4
+    assert provider.calls == 5
+    tool_messages = [
+        message.content
+        for message in provider.seen[-1]
+        if message.role == "tool"
+    ]
+    import json
+
+    tool_results = [json.loads(content) for content in tool_messages]
+    assert [result["code"] for result in tool_results] == [
+        "sql_rejected",
+        "sql_rejected",
+        "sql_rejected",
+        "sql_budget_exhausted",
+    ]
+    assert all("unknown_table" not in content for content in tool_messages)
+
+# --- Phase 5: conversational agent HTTP contract ---------------------------
+
+def test_agent_chat_conversation_id_uses_server_memory_and_keeps_response_shape(
+    client,
+    monkeypatch,
+):
+    import api.routes.agent as agent_route
+    from agent.memory import reset_session_store
+    from api.llm import LLMCompletion, LLMMessage, LLMUsage
+
+    reset_session_store()
+    agent_route.limiter.reset()
+    calls = []
+
+    class FakeProvider:
+        name = "fake"
+
+        def complete(self, messages, **kwargs):
+            calls.append(list(messages))
+            content = (
+                "Le PIB du Nigeria est disponible."
+                if len(calls) == 1
+                else "Le PIB du Kenya est disponible."
+            )
+            return LLMCompletion(
+                message=LLMMessage(role="assistant", content=content),
+                provider="fake",
+                model="test-model",
+                usage=LLMUsage(),
+                latency_ms=1.0,
+            )
+
+        def stream(self, *args, **kwargs):
+            raise AssertionError("stream must not be called by /agent/chat")
+
+    monkeypatch.setattr(
+        agent_route, "get_llm", lambda: (FakeProvider(), "test-model")
+    )
+    headers = {"Origin": "https://opendataviz.onrender.com"}
+
+    first = client.post(
+        "/agent/chat",
+        headers=headers,
+        json={
+            "message": "Quel est le PIB du Nigeria ?",
+            "conversation_id": "route-conv-1",
+        },
+    )
+    assert first.status_code == 200
+    first_body = first.json()
+    assert first_body == {
+        "reply": "Le PIB du Nigeria est disponible.",
+        "tool_calls": [],
+        "citations": [],
+        "charts": [],
+        "conversation_id": "route-conv-1",
+    }
+
+    second = client.post(
+        "/agent/chat",
+        headers=headers,
+        json={"message": "Et pour le Kenya ?", "conversation_id": "route-conv-1"},
+    )
+    assert second.status_code == 200
+    assert second.json()["conversation_id"] == "route-conv-1"
+    assert [message.role for message in calls[1]] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
+    assert calls[1][1].content == "Quel est le PIB du Nigeria ?"
+    assert calls[1][2].content == "Le PIB du Nigeria est disponible."
+    assert "Kenya (KEN)" in calls[1][0].content
+
+    bad = client.post(
+        "/agent/chat",
+        headers=headers,
+        json={"message": "Bonjour", "conversation_id": "bad id!"},
+    )
+    assert bad.status_code == 422
+    reset_session_store()
+    agent_route.limiter.reset()
+
+
+def test_agent_stream_emits_dedicated_chart_event_and_wraps_it_in_done(
+    client,
+    monkeypatch,
+):
+    import agent.service as agent_service
+    import api.routes.agent as agent_route
+    from api.llm import (
+        LLMCompletion,
+        LLMMessage,
+        LLMStreamEvent,
+        LLMToolCall,
+        LLMUsage,
+    )
+
+    chart = {
+        "kind": "line",
+        "title": "PIB — évolution",
+        "subtitle": "US$",
+        "unit": "US$",
+        "labels": ["2022"],
+        "series": [{"label": "Nigeria", "data": [1100.0], "color": "#2563eb"}],
+        "source": "worldbank",
+    }
+    agent_route.limiter.reset()
+    executed = []
+
+    def fake_execute(name, args, conn, *, sql_budget=None):
+        executed.append((name, args))
+        return {"chart": chart}
+
+    monkeypatch.setattr(agent_service, "execute_tool", fake_execute)
+
+    class FakeProvider:
+        name = "fake"
+
+        def __init__(self):
+            self.round = 0
+
+        def complete(self, *args, **kwargs):
+            raise AssertionError("stream route must use provider.stream")
+
+        def stream(self, messages, **kwargs):
+            self.round += 1
+            if self.round == 1:
+                message = LLMMessage(
+                    role="assistant",
+                    content="",
+                    tool_calls=(
+                        LLMToolCall(
+                            id="chart-1",
+                            name="make_chart",
+                            arguments={
+                                "kind": "line",
+                                "indicator": "gdp",
+                                "countries": ["Nigeria"],
+                            },
+                        ),
+                    ),
+                )
+                yield LLMStreamEvent(
+                    completion=LLMCompletion(
+                        message=message,
+                        provider="fake",
+                        model="test-model",
+                        usage=LLMUsage(),
+                        latency_ms=1.0,
+                    )
+                )
+            else:
+                yield LLMStreamEvent(text_delta="Voici ")
+                yield LLMStreamEvent(text_delta="le graphique.")
+                yield LLMStreamEvent(
+                    completion=LLMCompletion(
+                        message=LLMMessage(
+                            role="assistant", content="Voici le graphique."
+                        ),
+                        provider="fake",
+                        model="test-model",
+                        usage=LLMUsage(),
+                        latency_ms=1.0,
+                    )
+                )
+
+    monkeypatch.setattr(
+        agent_route, "get_llm", lambda: (FakeProvider(), "test-model")
+    )
+    response = client.post(
+        "/agent/chat/stream",
+        headers={"Origin": "https://opendataviz.onrender.com"},
+        json={"message": "Fais un graphique du PIB du Nigeria."},
+    )
+    assert response.status_code == 200
+    events = [
+        __import__("json").loads(line[len("data: ") :])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    types = [event["type"] for event in events]
+    assert types == ["tool", "chart", "delta", "delta", "done"]
+    assert executed == [
+        (
+            "make_chart",
+            {"kind": "line", "indicator": "gdp", "countries": ["Nigeria"]},
+        )
+    ]
+    chart_event = events[1]
+    assert chart_event["chart"]["title"] == "PIB — évolution"
+    done = events[-1]
+    assert done["reply"] == "Voici le graphique."
+    assert done["charts"] == [chart]
+    assert "warnings" not in done and "conversation_id" not in done
+    agent_route.limiter.reset()

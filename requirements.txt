@@ -10,8 +10,10 @@ pyarrow>=15.0.0
 openpyxl>=3.1.0
 pyreadstat>=1.2.7
 openai>=1.30.0
+google-genai>=1.0.0
 python-dotenv>=1.0.0
 slowapi>=0.1.9,<0.2.0
 langgraph==1.2.24
+sqlglot>=30.0.0,<31.0.0
 dlt[duckdb,parquet]==1.32.0
 pycountry>=26.2.16

@@ -1,74 +1,59 @@
-"""Conversational agent: grounds an LLM's answers in the live warehouse via
-function calling, so every figure it states traces back to a real /data,
-/projections or quality query rather than being recalled from model memory.
+"""HTTP layer for the conversational agent.
+
+The agent loop itself lives in :mod:`agent.service`; this module only handles
+HTTP concerns: request validation, rate limiting, provider resolution, SSE
+framing, heartbeats and cancellation. It deliberately keeps ``get_llm`` as a
+module-level name because tests and deployments monkeypatch it.
 """
 
+from __future__ import annotations
+
+import asyncio
 import json
 import logging
-from collections.abc import Iterator
+import os
+import queue
+import threading
+import time
+import uuid
+from collections.abc import AsyncIterator
 from typing import Literal
 
 import duckdb
-import openai
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from pipeline.export import indicator_source
 
-from ..agent_tools import TOOL_SCHEMAS, execute_tool
-from ..copilot import CITATIONS
+from agent.prompts import SYSTEM_PROMPT
+from agent.service import (
+    MAX_HISTORY_MESSAGES,
+    MAX_MESSAGE_CHARS,
+    MAX_TOOL_ROUNDS,
+    MAX_TOOL_CALLS,
+    MAX_TOKENS,
+    AgentCancelled,
+    AgentMessage,
+    AgentRequest,
+    run_agent,
+)
 from ..db import get_connection
 from ..limiter import limiter
-from ..llm import get_llm
-from ..security import require_site_origin
+from ..llm import (
+    GroqProvider,
+    LLMError,
+    LLMProvider,
+    get_llm,
+    normalize_llm_error,
+)
+from ..security import enforce_token_budget, require_scope, require_site_origin
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 logger = logging.getLogger(__name__)
 
-MAX_TOOL_ROUNDS = 6
-MAX_MESSAGE_LENGTH = 2000
-MAX_HISTORY_MESSAGES = 16
-MAX_TOKENS = 2200
+MAX_MESSAGE_LENGTH = MAX_MESSAGE_CHARS
 
-SYSTEM_PROMPT = """Tu es l'assistant IA d'OpenDataViz, l'observatoire des données \
-qui suit les indicateurs publiés du catalogue dans dix pôles pour les pays \
-africains. Les années disponibles dépendent des sources et des millésimes chargés ; les \
-projections sont calculées sur les cinq années suivant la dernière année du warehouse \
-et les outils ne renvoient à l'agent que les projections jugées fiables.
-
-Tu es un analyste, pas un simple moteur de recherche. Tu disposes d'outils pour \
-les séries temporelles, classements, comparaisons, projections, profils pays, \
-croissance (CAGR), agrégats régionaux, corrélations, outliers, top movers, \
-couverture des données, digital twin, génération de graphiques (make_chart) et \
-recherche dans la documentation du projet (search_documentation) et requête \
-SQL en lecture seule (run_sql). \
-Pour toute question analytique, enchaîne les outils nécessaires (par exemple : \
-croissance d'un pays puis agrégat régional pour situer le pays) avant de conclure. \
-Appelle make_chart dès que l'utilisateur demande un graphique, une courbe, une \
-évolution visuelle, un classement graphique ou une corrélation entre indicateurs ; \
-le graphique s'affiche automatiquement sous ta réponse et tu n'as pas à le décrire \
-en détail. Pour une question de méthodologie (imputation, projections, qualité, \
-sécurité, déploiement), interroge search_documentation et appuie-toi sur les \
-passages retournés sans les présenter comme des données chiffrées. \
-N'utilise run_sql qu'en dernier recours, quand aucun outil dédié ne couvre la \
-question ; écris une seule instruction SELECT en lecture seule, agrège ou filtre \
-plutôt que de ramener des milliers de lignes.
-
-Règles impératives :
-- Ne réponds JAMAIS un chiffre de mémoire : appelle toujours un outil pour le vérifier, \
-même si tu penses le connaître.
-- Précise systématiquement si une valeur est observée, imputée par Machine Learning \
-(KNN/itérative), ou projetée. Une projection retournée par l'outil a satisfait les \
-critères de fiabilité ; elle reste une estimation et non une observation.
-- Si un outil renvoie une erreur ou aucune donnée, dis-le clairement plutôt que d'inventer.
-- Indique la source de l'indicateur lorsqu'elle est fournie par l'outil.
-- Réponds dans la langue du message de l'utilisateur.
-- Sois concis et clair : privilégie des réponses courtes, avec les chiffres clés en avant, \
-puis 2 à 4 puces d'analyse (écart, tendance, positionnement régional, limite de couverture).
-- Formatage strict : uniquement du texte, des **mots en gras** et des puces "- " pour les \
-listes. N'utilise JAMAIS de titres Markdown, de listes numérotées, de tableaux, de \
-séparateurs ni d'émojis.
-"""
+SSE_HEARTBEAT_SECONDS = 15.0
+SSE_POLL_SECONDS = 0.2
 
 
 class ChatMessage(BaseModel):
@@ -79,6 +64,13 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     history: list[ChatMessage] = Field(default_factory=list, max_length=MAX_HISTORY_MESSAGES)
+    conversation_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+    language: Literal["fr", "en"] | None = None
 
 
 class ToolCallLog(BaseModel):
@@ -91,280 +83,284 @@ class ChatResponse(BaseModel):
     tool_calls: list[ToolCallLog] = []
     citations: list[dict] = []
     charts: list[dict] = []
+    conversation_id: str | None = None
+    warnings: list[str] | None = None
 
 
-def _friendly_llm_error(e: Exception) -> tuple[int, str]:
-    """Maps common provider failures to a short, user-facing French message
-    instead of surfacing the raw provider error body (which for rate limits
-    in particular is a large, technical JSON blob)."""
-    if isinstance(e, openai.RateLimitError):
-        return 429, "Le fournisseur IA a atteint son quota (limite de requêtes gratuites atteinte). Réessaie plus tard, ou renseigne une clé avec un quota plus élevé dans .env."
-    if isinstance(e, openai.AuthenticationError):
-        return 401, "La clé API du fournisseur IA est invalide ou expirée. Vérifie GROQ_API_KEY / GEMINI_API_KEY dans .env."
-    if isinstance(e, (openai.APIConnectionError, openai.APITimeoutError)):
-        return 504, "Impossible de joindre le fournisseur IA (réseau ou délai dépassé). Réessaie dans un instant."
-    return 502, "Le fournisseur IA a renvoyé une erreur inattendue. Réessaie, ou vérifie les logs de l'API pour le détail technique."
+def _friendly_llm_error(e: Exception, request_id: str | None = None) -> tuple[int, str]:
+    """Backward-compatible helper: normalized status + user-safe message."""
+    error = normalize_llm_error(e, request_id=request_id)
+    return error.status_code, error.message
 
 
-def _citation_keys_from_result(result: object) -> set[str]:
-    """Collect provider keys from a tool payload so the UI can show sources."""
-    keys: set[str] = set()
-    if not isinstance(result, dict):
-        return keys
-
-    for field in ("indicator", "indicator_x", "indicator_y"):
-        indicator = result.get(field)
-        if isinstance(indicator, dict) and indicator.get("code"):
-            keys.add(indicator_source(str(indicator["code"])))
-
-    chart = result.get("chart")
-    if isinstance(chart, dict) and chart.get("source"):
-        keys.add(str(chart["source"]))
-
-    headline = result.get("headline_indicators")
-    if isinstance(headline, dict):
-        for item in headline.values():
-            if isinstance(item, dict) and item.get("source"):
-                keys.add(str(item["source"]))
-
-    indicators = result.get("indicators")
-    if isinstance(indicators, list):
-        for item in indicators:
-            if isinstance(item, dict) and item.get("source"):
-                keys.add(str(item["source"]))
-
-    if "projections" in result:
-        keys.add("projections")
-    if "overall_score" in result:
-        keys.add("odip")
-    if result.get("results") and result.get("query"):
-        keys.add("documentation")
-
-    return keys
+def _request_id(request: Request) -> str:
+    return getattr(request.state, "request_id", None) or uuid.uuid4().hex
 
 
-def _build_citations(keys: set[str]) -> list[dict]:
-    citations = []
-    for key in sorted(keys):
-        citation = CITATIONS.get(key)
-        if citation:
-            citations.append({
-                "label": citation["label"],
-                "kind": citation["kind"],
-                "url": citation.get("url"),
-            })
-    return citations
+def _as_provider(client: object, model: str) -> LLMProvider:
+    """Real providers implement LLMProvider; wrap OpenAI-shaped test doubles."""
+    if hasattr(client, "complete") and hasattr(client, "stream"):
+        return client  # type: ignore[return-value]
+    return GroqProvider(api_key="", model=model, client=client)
 
 
-def _base_messages(req: ChatRequest) -> list[dict]:
-    messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    messages += [{"role": m.role, "content": m.content} for m in req.history[-MAX_HISTORY_MESSAGES:]]
-    messages.append({"role": "user", "content": req.message})
-    return messages
+def _raise_llm_http(error: LLMError, request_id: str) -> None:
+    error = normalize_llm_error(error, request_id=request_id)
+    headers = {"X-Request-ID": error.request_id}
+    if error.status_code == 429:
+        retry_after = error.retry_after
+        headers["Retry-After"] = str(max(1, int(retry_after))) if retry_after else "60"
+    raise HTTPException(
+        status_code=error.status_code,
+        detail=error.to_dict(),
+        headers=headers,
+    ) from None
 
 
-def _complete(client, model: str, messages: list[dict]):
-    return client.chat.completions.create(
-        model=model,
-        messages=messages,
-        tools=TOOL_SCHEMAS,
-        tool_choice="auto",
-        temperature=0.2,
-        max_tokens=MAX_TOKENS,
-    )
-
-
-@router.post(
-    "/chat",
-    response_model=ChatResponse,
-    dependencies=[Depends(require_site_origin)],
-)
-@limiter.limit("6/minute;40/hour")
-def chat(request: Request, response: Response, req: ChatRequest, conn: duckdb.DuckDBPyConnection = Depends(get_connection)):
-    client, model = get_llm()
-
-    messages = _base_messages(req)
-    tool_log: list[ToolCallLog] = []
-    citation_keys: set[str] = set()
-    charts: list[dict] = []
-
-    for _ in range(MAX_TOOL_ROUNDS):
-        try:
-            completion = _complete(client, model, messages)
-        except Exception as e:
-            logger.exception("LLM call failed")
-            status_code, detail = _friendly_llm_error(e)
-            raise HTTPException(status_code=status_code, detail=detail)
-
-        choice = completion.choices[0]
-        msg = choice.message
-
-        if not msg.tool_calls:
-            return ChatResponse(
-                reply=msg.content or "",
-                tool_calls=tool_log,
-                citations=_build_citations(citation_keys),
-                charts=charts,
-            )
-
-        messages.append({"role": "assistant", "content": msg.content or "", "tool_calls": [tc.model_dump() for tc in msg.tool_calls]})
-
-        for tc in msg.tool_calls:
-            try:
-                args = json.loads(tc.function.arguments or "{}")
-            except json.JSONDecodeError:
-                args = {}
-            result = execute_tool(tc.function.name, args, conn)
-            citation_keys |= _citation_keys_from_result(result)
-            if isinstance(result.get("chart"), dict):
-                charts.append(result["chart"])
-            tool_log.append(ToolCallLog(name=tc.function.name, args=args))
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": json.dumps(result, ensure_ascii=False, default=str),
-                }
-            )
-
-    return ChatResponse(
-        reply="Désolé, je n'arrive pas à conclure sur cette question après plusieurs vérifications de données. Peux-tu la reformuler plus simplement ?",
-        tool_calls=tool_log,
-        citations=_build_citations(citation_keys),
-    )
+def _error_event(error: LLMError) -> str:
+    return _sse({
+        "type": "error",
+        "code": error.code,
+        "message": error.message,
+        "request_id": error.request_id,
+    })
 
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
+    return AgentRequest(
+        message=req.message,
+        history=tuple(
+            AgentMessage(role=message.role, content=message.content)
+            for message in req.history
+        ),
+        conversation_id=req.conversation_id,
+        language=req.language,
+        request_id=request_id,
+    )
+
+
+def _resolve_provider(request_id: str) -> LLMProvider:
+    try:
+        client, model = get_llm()
+    except LLMError as e:
+        _raise_llm_http(e, request_id)
+    return _as_provider(client, model)
+
+
+def _provider_for_stream(request_id: str) -> LLMProvider:
+    return _resolve_provider(request_id)
+
+
+def _internal_error(request_id: str) -> LLMError:
+    return LLMError(
+        "agent_internal_error",
+        "Une erreur interne est survenue pendant la génération de la réponse. "
+        "Réessaie dans un instant.",
+        status_code=500,
+        request_id=request_id,
+    )
+
+
 @router.post(
-    "/chat/stream",
-    dependencies=[Depends(require_site_origin)],
+    "/chat",
+    response_model=ChatResponse,
+    response_model_exclude_none=True,
+    dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
 )
 @limiter.limit("6/minute;40/hour")
-def chat_stream(request: Request, response: Response, req: ChatRequest, conn: duckdb.DuckDBPyConnection = Depends(get_connection)):
+def chat(
+    request: Request,
+    response: Response,
+    req: ChatRequest,
+    conn: duckdb.DuckDBPyConnection = Depends(get_connection),
+):
+    request_id = _request_id(request)
+    enforce_token_budget("agent_chat")
+    provider = _resolve_provider(request_id)
+    try:
+        result = run_agent(
+            provider,
+            conn,
+            _agent_request(req, request_id),
+            streaming=False,
+        )
+    except AgentCancelled:
+        raise HTTPException(
+            status_code=499,
+            detail={
+                "code": "agent_cancelled",
+                "message": "La requête a été annulée par le client.",
+                "request_id": request_id,
+            },
+        ) from None
+    except LLMError as e:
+        _raise_llm_http(e, request_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_agent_request",
+                "message": "La requête de conversation est invalide.",
+                "request_id": request_id,
+            },
+        ) from None
+    except Exception:
+        logger.exception("Agent chat failed (request_id=%s)", request_id)
+        error = _internal_error(request_id)
+        _raise_llm_http(error, request_id)
+
+    return ChatResponse(
+        reply=result.reply,
+        tool_calls=[
+            ToolCallLog(name=entry.name, args=entry.args)
+            for entry in result.tool_calls
+        ],
+        citations=result.citations,
+        charts=result.charts,
+        conversation_id=result.conversation_id,
+        warnings=result.warnings or None,
+    )
+
+
+def _heartbeat_seconds() -> float:
+    """Heartbeat interval in seconds, overridable via environment.
+
+    Non-positive or invalid values disable heartbeats; the module constant
+    stays monkeypatchable for tests.
+    """
+    raw = os.getenv("AGENT_SSE_HEARTBEAT_SECONDS", "").strip()
+    if not raw:
+        return SSE_HEARTBEAT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return SSE_HEARTBEAT_SECONDS
+    if value == 0:
+        return 0.0
+    return value if value > 0 else SSE_HEARTBEAT_SECONDS
+
+
+async def _stream_event_iterator(
+    request: Request,
+    out_queue: queue.Queue[tuple[str, object]],
+    cancel_event: threading.Event,
+    *,
+    heartbeat: float,
+) -> AsyncIterator[str]:
+    """Yield SSE frames until the worker finishes or the client disconnects."""
+    last_emit = time.monotonic()
+    try:
+        while True:
+            if await request.is_disconnected():
+                cancel_event.set()
+                return
+            try:
+                kind, payload = await asyncio.to_thread(
+                    out_queue.get, True, SSE_POLL_SECONDS
+                )
+            except queue.Empty:
+                now = time.monotonic()
+                if heartbeat > 0 and now - last_emit >= heartbeat:
+                    last_emit = now
+                    yield _sse({"type": "heartbeat"})
+                continue
+
+            if kind == "event":
+                last_emit = time.monotonic()
+                yield _sse(payload)  # type: ignore[arg-type]
+            elif kind == "result":
+                yield _sse(payload.done_payload())  # type: ignore[union-attr]
+                return
+            elif kind == "error":
+                yield _error_event(payload)  # type: ignore[arg-type]
+                return
+            elif kind == "cancelled":
+                return
+    finally:
+        cancel_event.set()
+
+
+@router.post(
+    "/chat/stream",
+    dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
+)
+@limiter.limit("6/minute;40/hour")
+async def chat_stream(
+    request: Request,
+    response: Response,
+    req: ChatRequest,
+    conn: duckdb.DuckDBPyConnection = Depends(get_connection),
+):
     """Same agent loop as /chat, streamed as Server-Sent Events.
 
-    Events: `delta` (answer text), `tool` (a tool just ran), `done`
-    (citations + tool log) and `error` (friendly provider failure).
+    Events: ``delta`` (answer text), ``tool`` (a tool just ran), ``chart``
+    (validated chart spec), ``heartbeat`` (keep-alive), ``done`` (reply,
+    citations, tool log, charts) and ``error`` (normalized code, message,
+    request_id). Client disconnects set a cancellation event checked between
+    LLM turns and tool executions.
     """
-    client, model = get_llm()
-    messages = _base_messages(req)
+    request_id = _request_id(request)
+    enforce_token_budget("agent_chat_stream")
+    provider = _provider_for_stream(request_id)
+    agent_request = _agent_request(req, request_id)
+    cancel_event = threading.Event()
+    out_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 
-    def events() -> Iterator[str]:
-        tool_log: list[ToolCallLog] = []
-        citation_keys: set[str] = set()
-        charts: list[dict] = []
+    def worker() -> None:
+        try:
+            result = run_agent(
+                provider,
+                conn,
+                agent_request,
+                streaming=True,
+                emit=lambda event: out_queue.put(("event", event)),
+                cancel_event=cancel_event,
+            )
+        except AgentCancelled:
+            out_queue.put(("cancelled", None))
+        except LLMError as error:
+            out_queue.put(("error", error))
+        except Exception:  # noqa: BLE001 - normalized, never leak details
+            logger.exception("Agent stream failed (request_id=%s)", request_id)
+            out_queue.put(("error", _internal_error(request_id)))
+        else:
+            out_queue.put(("result", result))
 
-        for _ in range(MAX_TOOL_ROUNDS):
-            try:
-                stream = client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    tools=TOOL_SCHEMAS,
-                    tool_choice="auto",
-                    temperature=0.2,
-                    max_tokens=MAX_TOKENS,
-                    stream=True,
-                )
-            except Exception as e:
-                logger.exception("LLM streaming call failed")
-                _, detail = _friendly_llm_error(e)
-                yield _sse({"type": "error", "message": detail})
-                return
-
-            content_parts: list[str] = []
-            tool_calls: dict[int, dict] = {}
-
-            try:
-                for chunk in stream:
-                    choices = getattr(chunk, "choices", None)
-                    if not choices:
-                        continue
-                    delta = choices[0].delta
-                    if delta is None:
-                        continue
-                    if getattr(delta, "content", None):
-                        content_parts.append(delta.content)
-                        yield _sse({"type": "delta", "text": delta.content})
-                    for tc in getattr(delta, "tool_calls", None) or []:
-                        index = getattr(tc, "index", 0) or 0
-                        entry = tool_calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
-                        if getattr(tc, "id", None):
-                            entry["id"] = tc.id
-                        function = getattr(tc, "function", None)
-                        if function is not None:
-                            if getattr(function, "name", None):
-                                entry["name"] = function.name
-                            if getattr(function, "arguments", None):
-                                entry["arguments"] += function.arguments
-            except Exception as e:
-                logger.exception("LLM stream failed mid-flight")
-                _, detail = _friendly_llm_error(e)
-                yield _sse({"type": "error", "message": detail})
-                return
-
-            if not tool_calls:
-                yield _sse({
-                    "type": "done",
-                    "citations": _build_citations(citation_keys),
-                    "tool_calls": [entry.model_dump() for entry in tool_log],
-                    "charts": charts,
-                })
-                return
-
-            assembled = []
-            for index in sorted(tool_calls):
-                entry = tool_calls[index]
-                assembled.append({
-                    "id": entry["id"],
-                    "type": "function",
-                    "function": {
-                        "name": entry["name"],
-                        "arguments": entry["arguments"] or "{}",
-                    },
-                })
-
-            messages.append({
-                "role": "assistant",
-                "content": "".join(content_parts) or None,
-                "tool_calls": assembled,
-            })
-
-            for call in assembled:
-                name = call["function"]["name"]
-                try:
-                    args = json.loads(call["function"]["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                result = execute_tool(name, args, conn)
-                citation_keys |= _citation_keys_from_result(result)
-                if isinstance(result.get("chart"), dict):
-                    charts.append(result["chart"])
-                tool_log.append(ToolCallLog(name=name, args=args))
-                yield _sse({"type": "tool", "name": name})
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": json.dumps(result, ensure_ascii=False, default=str),
-                })
-
-        fallback = "Désolé, je n'arrive pas à conclure sur cette question après plusieurs vérifications de données. Peux-tu la reformuler plus simplement ?"
-        yield _sse({"type": "delta", "text": fallback})
-        yield _sse({
-            "type": "done",
-            "citations": _build_citations(citation_keys),
-            "tool_calls": [entry.model_dump() for entry in tool_log],
-            "charts": charts,
-        })
-
+    thread = threading.Thread(target=worker, name="agent-sse", daemon=True)
+    thread.start()
     return StreamingResponse(
-        events(),
+        _stream_event_iterator(
+            request,
+            out_queue,
+            cancel_event,
+            heartbeat=_heartbeat_seconds(),
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "X-Request-ID": request_id,
         },
     )
+
+
+__all__ = [
+    "ChatMessage",
+    "ChatRequest",
+    "ChatResponse",
+    "MAX_HISTORY_MESSAGES",
+    "MAX_MESSAGE_LENGTH",
+    "MAX_TOKENS",
+    "MAX_TOOL_CALLS",
+    "MAX_TOOL_ROUNDS",
+    "SYSTEM_PROMPT",
+    "ToolCallLog",
+    "chat",
+    "chat_stream",
+    "router",
+]

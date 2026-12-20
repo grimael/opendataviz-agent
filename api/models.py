@@ -52,6 +52,13 @@ class ProjectionPoint(BaseModel):
     base_year: int | None = None
 
 
+class SnapshotOut(BaseModel):
+    version: str
+    generated_at: str
+    checksum: str
+    status: str = "published"
+
+
 class HealthStatus(BaseModel):
     status: str
     database: str
@@ -64,6 +71,7 @@ class HealthStatus(BaseModel):
     llm_model: str | None = None
     last_quality_score: float | None = None
     last_quality_run: str | None = None
+    snapshot: SnapshotOut | None = None
 
 
 class ScoreComponentOut(BaseModel):

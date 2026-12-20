@@ -8,12 +8,13 @@ layer or the API contract.
 
 from __future__ import annotations
 
-import re
 from typing import Any, TypedDict
 
 import duckdb
 from langgraph.graph import END, START, StateGraph
 from pipeline.export import indicator_source
+
+from semantic import find_countries, find_indicators
 
 from .intelligence import compute_country_intelligence
 
@@ -62,20 +63,6 @@ for key, label, url in (
 ):
     CITATIONS[key] = {"label": label, "kind": "dataset", "url": url}
 
-INDICATOR_KEYWORDS: list[tuple[str, list[str]]] = [
-    ("gdp_per_capita_ppp", ["pib par habitant", "pib/habitant", "pib par tête"]),
-    ("gdp_growth", ["croissance", "growth"]),
-    ("gdp", ["pib", "gdp", "produit intérieur brut"]),
-    ("inflation", ["inflation", "prix"]),
-    ("unemployment", ["chômage", "chomage", "emploi"]),
-    ("life_expectancy", ["espérance de vie", "esperance de vie", "longévité"]),
-    ("literacy_rate", ["alphabétisation", "alphabetisation", "littératie"]),
-    ("internet_users", ["internet"]),
-    ("government_debt", ["dette"]),
-    ("population", ["population", "habitants"]),
-    ("electricity_access", ["électricité", "electricite"]),
-]
-
 PROJECTION_WORDS = ["projection", "prévision", "prevision", "2029", "futur", "horizon"]
 PROFILE_WORDS = ["profil", "score", "digital twin", "intelligence", "situation", "bilan"]
 
@@ -93,36 +80,15 @@ class CopilotState(TypedDict, total=False):
     answer: str
 
 
-def _country_rows(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, str]]:
-    return conn.execute(
-        "SELECT iso3_code, country_name FROM dim_country ORDER BY length(country_name) DESC"
-    ).fetchall()
-
-
 def _match_countries(conn: duckdb.DuckDBPyConnection, question: str) -> list[str]:
-    lowered = question.lower()
-    remaining = lowered
-    matches: list[str] = []
-    # Longest names first, then mask the matched span so "Niger" cannot match
-    # inside "Nigeria" (or "Congo" inside "DR Congo").
-    for iso3, name in _country_rows(conn):
-        pattern = rf"(?<!\w){re.escape(name.lower())}(?!\w)"
-        if re.search(pattern, remaining):
-            matches.append(iso3)
-            remaining = remaining.replace(name.lower(), " ")
-    for iso3, _ in _country_rows(conn):
-        pattern = rf"(?<!\w){re.escape(iso3.lower())}(?!\w)"
-        if re.search(pattern, remaining):
-            matches.append(iso3)
-    return matches
+    # Shared semantic layer: whole-token longest-match scan, so "Niger" cannot
+    # match inside "Nigeria"; ambiguous aliases ("Congo") yield both candidates.
+    return [country.iso3 for country in find_countries(conn, question)]
 
 
-def _match_indicator(question: str) -> str | None:
-    lowered = question.lower()
-    for short, keywords in INDICATOR_KEYWORDS:
-        if any(keyword in lowered for keyword in keywords):
-            return short
-    return None
+def _match_indicator(conn: duckdb.DuckDBPyConnection, question: str) -> str | None:
+    matches = find_indicators(conn, question)
+    return matches[0].short_name if matches else None
 
 
 def classify(state: CopilotState) -> dict[str, Any]:
@@ -135,15 +101,7 @@ def classify(state: CopilotState) -> dict[str, Any]:
         if hint not in countries:
             countries.insert(0, hint)
 
-    catalogue = conn.execute("""
-        SELECT indicator_code, indicator_name, short_name FROM dim_indicator
-        ORDER BY LENGTH(indicator_name) DESC, indicator_code
-    """).fetchall()
-    indicator = next((
-        short for code, name, short in catalogue
-        if any(re.search(rf"(?<!\w){re.escape(term.lower())}(?!\w)", lowered)
-               for term in (code, name, short))
-    ), None) or _match_indicator(question)
+    indicator = _match_indicator(conn, question)
     is_projection = any(word in lowered for word in PROJECTION_WORDS)
     is_profile = any(word in lowered for word in PROFILE_WORDS)
 

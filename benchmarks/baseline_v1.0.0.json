@@ -1,0 +1,101 @@
+{
+  "mode": "deterministic",
+  "corpus_version": "1.0.0",
+  "db_path": "C:\\Users\\grima\\Documents\\VIZ\\opendataviz-agent\\data\\warehouse.duckdb",
+  "total": 122,
+  "passed": 122,
+  "failed": 0,
+  "accuracy": 1.0,
+  "languages": {
+    "en": 53,
+    "fr": 69
+  },
+  "wall_seconds": 4.913,
+  "by_category": {
+    "ambiguities": {
+      "passed": 3,
+      "total": 3,
+      "accuracy": 1.0,
+      "avg_ms": 51.76
+    },
+    "comparisons": {
+      "passed": 5,
+      "total": 5,
+      "accuracy": 1.0,
+      "avg_ms": 45.54
+    },
+    "correlation": {
+      "passed": 4,
+      "total": 4,
+      "accuracy": 1.0,
+      "avg_ms": 78.51
+    },
+    "country_aliases": {
+      "passed": 30,
+      "total": 30,
+      "accuracy": 1.0,
+      "avg_ms": 6.26
+    },
+    "growth": {
+      "passed": 4,
+      "total": 4,
+      "accuracy": 1.0,
+      "avg_ms": 36.24
+    },
+    "indicator_synonyms": {
+      "passed": 28,
+      "total": 28,
+      "accuracy": 1.0,
+      "avg_ms": 58.26
+    },
+    "out_of_scope": {
+      "passed": 6,
+      "total": 6,
+      "accuracy": 1.0,
+      "avg_ms": 179.83
+    },
+    "outliers": {
+      "passed": 3,
+      "total": 3,
+      "accuracy": 1.0,
+      "avg_ms": 30.25
+    },
+    "projections": {
+      "passed": 4,
+      "total": 4,
+      "accuracy": 1.0,
+      "avg_ms": 30.06
+    },
+    "quality_coverage": {
+      "passed": 9,
+      "total": 9,
+      "accuracy": 1.0,
+      "avg_ms": 40.27
+    },
+    "rankings": {
+      "passed": 5,
+      "total": 5,
+      "accuracy": 1.0,
+      "avg_ms": 26.56
+    },
+    "regional_aggregations": {
+      "passed": 5,
+      "total": 5,
+      "accuracy": 1.0,
+      "avg_ms": 34.84
+    },
+    "sql_direct": {
+      "passed": 8,
+      "total": 8,
+      "accuracy": 1.0,
+      "avg_ms": 32.4
+    },
+    "sql_security": {
+      "passed": 8,
+      "total": 8,
+      "accuracy": 1.0,
+      "avg_ms": 1.29
+    }
+  },
+  "failures": []
+}

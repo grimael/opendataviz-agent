@@ -28,16 +28,23 @@ TRUE_VALUES = {"1", "true", "yes", "on"}
 
 DEFAULT_ALLOWED_ORIGINS = (
     "https://opendataviz.onrender.com,"
-    "https://opendataviz-dashboard.onrender.com,"
-    "http://localhost:4321,http://127.0.0.1:4321"
+    "http://localhost:4321,http://127.0.0.1:4321,"
+    "http://localhost:5173,http://127.0.0.1:5173"
 )
-# Origin of the live dashboard: used by the /agent/chat site guard and as the
-# last-resort CORS fallback when the configured allow-list is empty.
+# Origin of the live frontend: used as the last-resort CORS fallback when the
+# configured allow-list is empty and as the default for the site guard.
 LIVE_DASHBOARD_ORIGIN = "https://opendataviz.onrender.com"
 
 # Minimum length for a configured key. Short keys are rejected at load time so
 # a typo cannot silently turn into a guessable bearer token.
 MIN_API_KEY_LENGTH = 16
+
+# Scopes a key may carry (Phase 9). An unscoped entry in ``API_KEYS`` keeps its
+# historical meaning: all scopes. A scoped entry is written ``<key>:<scope>``
+# or ``<key>:<scope>+<scope>`` (comma separates keys, so ``+`` joins scopes),
+# e.g. ``API_KEYS=k1...:read+export,k2...:agent,k3...``.
+SCOPES = frozenset({"read", "export", "agent"})
+ALL_SCOPES = SCOPES
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -102,18 +109,69 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@lru_cache(maxsize=1)
-def configured_api_keys() -> frozenset[str]:
-    """Keys from ``API_KEYS`` (comma-separated). Too-short keys are ignored."""
-    raw = os.getenv("API_KEYS", "")
-    keys = {k.strip() for k in raw.split(",") if k.strip()}
-    accepted = frozenset(k for k in keys if len(k) >= MIN_API_KEY_LENGTH)
-    if keys and not accepted:
+def _parse_key_entries(raw: str) -> tuple[frozenset[str], dict[str, frozenset[str]]]:
+    """Split ``API_KEYS`` into accepted keys and their scopes.
+
+    Entry forms: ``<key>`` (all scopes) or ``<key>:<scope>[+<scope>...]``.
+    A colon followed by anything other than known scope names is kept as part
+    of the key, so a pre-existing key containing ``:`` is not silently dropped.
+    """
+    keys: set[str] = set()
+    scopes: dict[str, frozenset[str]] = {}
+    raw_keys = [k.strip() for k in raw.split(",") if k.strip()]
+    for entry in raw_keys:
+        key, sep, tail = entry.rpartition(":")
+        parsed: frozenset[str] | None = None
+        if sep and key and tail:
+            parts = [p.strip().lower() for p in tail.split("+") if p.strip()]
+            if parts and set(parts) <= SCOPES:
+                key = key.strip()
+                parsed = frozenset(parts)
+        if parsed is not None:
+            if len(key) >= MIN_API_KEY_LENGTH:
+                keys.add(key)
+                scopes[key] = parsed
+            continue
+        if len(entry) >= MIN_API_KEY_LENGTH:
+            keys.add(entry)
+            scopes[entry] = ALL_SCOPES
+    if raw_keys and not keys:
         logger.warning(
             "API_KEYS contains no key of at least %s characters; none accepted.",
             MIN_API_KEY_LENGTH,
         )
-    return accepted
+    return frozenset(keys), scopes
+
+
+@lru_cache(maxsize=1)
+def configured_api_keys() -> frozenset[str]:
+    """Keys from ``API_KEYS`` (comma-separated). Too-short keys are ignored."""
+    return _parse_key_entries(os.getenv("API_KEYS", ""))[0]
+
+
+def configured_key_scopes() -> dict[str, frozenset[str]]:
+    """Scope map for the accepted keys (derived from ``configured_api_keys``)."""
+    _, scopes = _parse_key_entries(os.getenv("API_KEYS", ""))
+    accepted = configured_api_keys()
+    return {key: value for key, value in scopes.items() if key in accepted}
+
+
+def scopes_for_key(key: str | None) -> frozenset[str] | None:
+    """Scopes carried by a valid key, or ``None`` if the key is not valid."""
+    if not key:
+        return None
+    scopes = configured_key_scopes()
+    for candidate in scopes:
+        if hmac.compare_digest(key, candidate):
+            return scopes[candidate]
+    return None
+
+
+def key_fingerprint(key: str | None) -> str | None:
+    """Short non-reversible identifier for audit logs (never the key itself)."""
+    if not key:
+        return None
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
 @lru_cache(maxsize=1)
@@ -140,6 +198,12 @@ def is_valid_api_key(key: str | None) -> bool:
         if hmac.compare_digest(key, candidate):
             return True
     return False
+
+
+def has_scope(key: str | None, scope: str) -> bool:
+    """Whether a valid key carries ``scope``; invalid/absent keys have none."""
+    scopes = scopes_for_key(key)
+    return scopes is not None and scope in scopes
 
 
 def rate_limit_identity(request: Request) -> str:
@@ -169,6 +233,69 @@ def require_api_key(request: Request) -> None:
             ),
             headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
         )
+
+
+def require_scope(scope: str):
+    """FastAPI dependency enforcing a key scope when a valid key is presented.
+
+    Historical behaviour is preserved when no key is presented and
+    ``REQUIRE_API_KEY`` is off (public, quota-limited anonymous access). A
+    *valid* key that lacks the required scope is always refused with 403, even
+    in open mode: restricting a partner key must actually restrict it. Invalid
+    keys in open mode keep falling back to the anonymous IP bucket.
+    """
+    if scope not in SCOPES:
+        raise ValueError(f"Unknown API scope: {scope!r}")
+
+    def dependency(request: Request) -> None:
+        key = extract_api_key(request)
+        if require_api_key_enabled() and not is_valid_api_key(key):
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "Clé API absente ou invalide. En-tête attendu : "
+                    "X-API-Key (ou Authorization: Bearer)."
+                ),
+                headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+            )
+        if key and is_valid_api_key(key) and not has_scope(key, scope):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Scope insuffisant : la clé API ne permet pas « {scope} ». "
+                    f"Scopes requis : {scope}."
+                ),
+                headers={
+                    "WWW-Authenticate": f'Bearer error="insufficient_scope", scope="{scope}"',
+                    "Cache-Control": "no-store",
+                },
+            )
+
+    return dependency
+
+
+def enforce_token_budget(route: str) -> None:
+    """Refuse an LLM-spending request once the daily token budget is reached."""
+    from . import budget  # local import keeps security importable without FastAPI extras
+    from .observability import metrics
+
+    if not budget.is_exceeded():
+        return
+    metrics.inc("token_budget_blocked_total", 1, {"route": route})
+    raise HTTPException(
+        status_code=429,
+        detail={
+            "code": "token_budget_exhausted",
+            "message": (
+                "Le budget quotidien de tokens du fournisseur IA est atteint. "
+                "Réessaie après minuit UTC."
+            ),
+        },
+        headers={
+            "Retry-After": str(budget.seconds_until_reset()),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def _request_origin(request: Request) -> str | None:

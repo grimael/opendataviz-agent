@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #FFFFFF;
+  --bg-subtle: #F4F5F7;
+  --bg-hover: #EBEDF0;
+  --border: #D8DCE3;
+  --border-strong: #0D0F12;
+  --ink: #0D0F12;
+  --ink-secondary: #4A505C;
+  --ink-muted: #7A818E;
+  --accent: #0047FF;
+  --accent-hover: #0039CC;
+  --accent-soft: #0047FF14;
+  --status-observed: #00875A;
+  --status-observed-soft: #00875A14;
+  --status-imputed: #B76E00;
+  --status-imputed-soft: #B76E0014;
+  --status-projected: #5B46F6;
+  --status-projected-soft: #5B46F614;
+  --status-error: #C81E1E;
+  --status-error-soft: #C81E1E14;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html,
+body {
+  height: 100%;
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+.font-mono-term {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Primary Electric Cobalt CTA — sharp 0px editorial terminal */
+.btn-primary {
+  background: var(--accent);
+  color: #FFFFFF;
+  border: 1px solid var(--accent);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Strong Ink Action Button */
+.btn-ink {
+  background: var(--ink);
+  color: #FFFFFF;
+  border: 1px solid var(--ink);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-ink:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Crisp Hairline Outline Button */
+.btn-outline {
+  background: #FFFFFF;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn-outline-strong {
+  background: #FFFFFF;
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  transition: background-color 140ms ease;
+}
+
+.btn-outline-strong:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+/* Focus visible */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* Terminal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-subtle);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C4C9D2;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+@keyframes blink-dot {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-blink {
+  animation: blink-dot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blink {
+    animation: none;
+  }
+}

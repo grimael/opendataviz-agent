@@ -1,8 +1,11 @@
 import type { ChatRequest, ChatResponse, StreamEvent } from "./types";
 
-/** Base URL of the API; empty string means same-origin. Never contains a key. */
+/** Base URL of the API; never contains a key. */
 export function apiBaseUrl(): string {
-  const raw = import.meta.env.VITE_API_BASE_URL ?? "";
+  const raw =
+    typeof process !== "undefined"
+      ? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000"
+      : "http://127.0.0.1:8000";
   return raw.trim().replace(/\/+$/, "");
 }
 

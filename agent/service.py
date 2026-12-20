@@ -29,14 +29,11 @@ from pydantic import ValidationError
 from api.agent_tools import TOOL_SCHEMAS, execute_tool
 from api.llm import LLMError, LLMMessage, LLMProvider, normalize_llm_error
 from api.observability import log_event
-from api.sql_guard import SQLAttemptBudget, sql_schema_context
 
-from .citations import build_citations, citation_keys_from_result
-from .clarify import find_ambiguous_mentions
-from .followup import build_followup_context
-from .grounding import build_references, validate_reply
-from .guard import DEFAULT_MAX_TOOL_OUTPUT_CHARS, prepare_tool_payload
-from .language import DEFAULT_LANGUAGE, Language, resolve_language
+from .citations import build_citations
+from .grounding import validate_reply
+from .guard import DEFAULT_MAX_TOOL_OUTPUT_CHARS
+from .language import DEFAULT_LANGUAGE, Language
 from .memory import (
     SessionMessage,
     SessionStore,
@@ -45,17 +42,11 @@ from .memory import (
 )
 from .prompts import (
     CAUTIOUS_REPLIES,
-    FALLBACK_REPLIES,
-    clarification_prompt,
     correction_request,
-    system_prompt,
 )
 from .schemas import (
     CORRECTION_SCHEMA,
     CorrectionReply,
-    SchemaValidationError,
-    validate_chart_spec,
-    validate_tool_decision,
 )
 
 logger = logging.getLogger(__name__)
@@ -426,200 +417,21 @@ class _Runner:
         warnings.append("numeric_grounding_failed")
         return CAUTIOUS_REPLIES[self.language]
 
-    # --- main loop -------------------------------------------------------
-    def run(self) -> AgentResult:
-        request = self.request
-        effective_history, client_seed = self._resolve_history()
-        language: Language = resolve_language(
-            request.language,
-            request.message,
-            effective_history,
+    # --- main loop (LangGraph StateGraph) --------------------------------
+    def run(self, *, on_node: Callable[[str], None] | None = None) -> AgentResult:
+        from .graph import build_agent_graph
+
+        graph = build_agent_graph(
+            self,
+            tool_entry_cls=ToolCallEntry,
+            agent_result_cls=AgentResult,
+            agent_cancelled_exc=AgentCancelled,
+            check_cancel=_check_cancel,
+            on_node=on_node,
         )
-        self.language = language
-
-        # Deterministic clarification over the semantic layer: never let the
-        # LLM guess between an ambiguous pair such as Congo/CO2.
-        mentions = find_ambiguous_mentions(self.conn, request.message)
-        if mentions:
-            reply = clarification_prompt(
-                language,
-                [mention.as_prompt_item() for mention in mentions],
-            )
-            _check_cancel(self.cancel_event)
-            self._emit({"type": "delta", "text": reply})
-            self._record_turn(reply, client_seed)
-            return AgentResult(
-                reply=reply,
-                conversation_id=request.conversation_id,
-                language=language,
-            )
-
-        followup = build_followup_context(
-            self.conn, request.message, effective_history
-        )
-        followup_note = (
-            followup.as_prompt_note(language) if effective_history else None
-        )
-        schema_context = sql_schema_context(self.conn, request.message)
-        prompt = system_prompt(
-            language,
-            schema_context=schema_context,
-            followup_context=followup_note or "",
-        )
-        messages: list[LLMMessage] = [LLMMessage(role="system", content=prompt)]
-        messages.extend(
-            LLMMessage(role=entry.role, content=entry.content)
-            for entry in effective_history
-        )
-        messages.append(LLMMessage(role="user", content=request.message))
-
-        tool_log: list[ToolCallEntry] = []
-        citation_keys: set[str] = set()
-        charts: list[dict[str, Any]] = []
-        tool_results: list[Any] = []
-        tool_args: list[Any] = []
-        warnings: list[str] = []
-        sql_budget = SQLAttemptBudget()
-        tool_calls_used = 0
-
-        for _round in range(self.config.max_tool_rounds):
-            _check_cancel(self.cancel_event)
-            if self.streaming:
-                completion, chunks = self._stream_round(messages)
-            else:
-                completion = self._complete(
-                    messages,
-                    tools=TOOL_SCHEMAS,
-                    temperature=self.config.temperature,
-                    max_tokens=self.config.max_tokens,
-                    request_id=request.request_id,
-                )
-                chunks = []
-            msg = completion.message
-
-            if not msg.tool_calls:
-                raw_reply = msg.content or ""
-                if not raw_reply.strip():
-                    raw_reply = FALLBACK_REPLIES[language]
-                    chunks = []
-                references = build_references(
-                    tool_results,
-                    tool_args,
-                    question=request.message,
-                )
-                final_reply = self._ground_reply(
-                    messages, raw_reply, references, warnings
-                )
-                if final_reply == raw_reply and chunks:
-                    emit_chunks = chunks
-                else:
-                    emit_chunks = [final_reply] if final_reply else []
-                return self._finish(
-                    final_reply,
-                    emit_chunks,
-                    tool_log=tool_log,
-                    citation_keys=citation_keys,
-                    charts=charts,
-                    warnings=warnings,
-                    language=language,
-                    seed=client_seed,
-                )
-
-            messages.append(msg)
-            for call in msg.tool_calls:
-                _check_cancel(self.cancel_event)
-                args_for_log = call.arguments if isinstance(call.arguments, dict) else {}
-                result: Any
-                if tool_calls_used >= self.config.max_tool_calls:
-                    result = {
-                        "error": "Budget d'appels d'outils atteint pour cette question.",
-                        "code": "tool_budget_exhausted",
-                    }
-                else:
-                    tool_calls_used += 1
-                    try:
-                        decision = validate_tool_decision(
-                            call.name,
-                            call.arguments,
-                            schemas=TOOL_SCHEMAS,
-                        )
-                    except SchemaValidationError as exc:
-                        result = {"error": exc.message, "code": exc.code}
-                    else:
-                        args_for_log = decision.arguments
-                        try:
-                            result = self.executor(
-                                decision.name,
-                                decision.arguments,
-                                self.conn,
-                                sql_budget=sql_budget,
-                            )
-                        except AgentCancelled:
-                            raise
-                        except Exception:  # noqa: BLE001 - safe error to model
-                            logger.exception(
-                                "Tool %r failed in agent loop", decision.name
-                            )
-                            result = {
-                                "error": "Erreur interne de l'outil.",
-                                "code": "tool_internal_error",
-                            }
-                if not isinstance(result, dict):
-                    result = {"result": result}
-
-                citation_keys |= citation_keys_from_result(result)
-                raw_chart = result.get("chart")
-                valid_chart: dict[str, Any] | None = None
-                if raw_chart is not None:
-                    try:
-                        valid_chart = validate_chart_spec(raw_chart)
-                    except SchemaValidationError as exc:
-                        warnings.append(exc.code)
-                        logger.warning(
-                            json.dumps(
-                                {
-                                    "event": "agent_chart_rejected",
-                                    "code": exc.code,
-                                    "request_id": request.request_id,
-                                }
-                            )
-                        )
-                    else:
-                        charts.append(valid_chart)
-                tool_log.append(
-                    ToolCallEntry(name=call.name, args=args_for_log)
-                )
-                tool_results.append(result)
-                tool_args.append(args_for_log)
-
-                _check_cancel(self.cancel_event)
-                self._emit({"type": "tool", "name": call.name})
-                if valid_chart is not None:
-                    self._emit({"type": "chart", "chart": valid_chart})
-
-                messages.append(
-                    LLMMessage(
-                        role="tool",
-                        content=prepare_tool_payload(
-                            result,
-                            max_chars=self.config.max_tool_output_chars,
-                        ),
-                        tool_call_id=call.id,
-                        tool_name=call.name,
-                    )
-                )
-
-        fallback = FALLBACK_REPLIES[language]
-        return self._finish(
-            fallback,
-            [fallback],
-            tool_log=tool_log,
-            citation_keys=citation_keys,
-            charts=charts,
-            warnings=warnings,
-            language=language,
-            seed=client_seed,
-        )
+        recursion_limit = max(25, self.config.max_tool_rounds * 2 + 8)
+        final_state = graph.invoke({}, config={"recursion_limit": recursion_limit})
+        return final_state["result"]
 
     def _finish(
         self,

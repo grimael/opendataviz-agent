@@ -1,6 +1,8 @@
 node_modules
 dist
 dist-ssr
+.next
+*.tsbuildinfo
 .env
 .env.local
 .env.*.local

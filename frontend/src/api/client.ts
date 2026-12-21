@@ -159,19 +159,25 @@ export function createSseParser(
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
-function chatHeaders(request: ChatRequest, accept: string): Record<string, string> {
-  const headers: Record<string, string> = { ...jsonHeaders, Accept: accept };
-  if (request.session_token) headers["X-Session-Token"] = request.session_token;
-  return headers;
+/**
+ * The session token travels in the JSON body (memory scope) and as a query
+ * parameter for the per-session quota. We deliberately avoid a custom
+ * X-Session-Token request header: browsers preflight it, which breaks chat
+ * while an older API revision is still deployed without that CORS allowance.
+ */
+function chatUrl(path: string, sessionToken?: string): string {
+  const base = `${apiBaseUrl()}${path}`;
+  if (!sessionToken) return base;
+  return `${base}?session_token=${encodeURIComponent(sessionToken)}`;
 }
 
 export async function postChat(
   request: ChatRequest,
   signal?: AbortSignal,
 ): Promise<ChatResponse> {
-  const response = await fetch(`${apiBaseUrl()}/agent/chat`, {
+  const response = await fetch(chatUrl("/agent/chat", request.session_token), {
     method: "POST",
-    headers: chatHeaders(request, "application/json"),
+    headers: { ...jsonHeaders, Accept: "application/json" },
     body: JSON.stringify(request),
     signal,
   });
@@ -184,9 +190,9 @@ export async function streamChat(
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${apiBaseUrl()}/agent/chat/stream`, {
+  const response = await fetch(chatUrl("/agent/chat/stream", request.session_token), {
     method: "POST",
-    headers: chatHeaders(request, "text/event-stream"),
+    headers: { ...jsonHeaders, Accept: "text/event-stream" },
     body: JSON.stringify(request),
     signal,
   });

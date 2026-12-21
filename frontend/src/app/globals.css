@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #FFFFFF;
+  --bg: #F7F8FA;
   --bg-subtle: #F4F5F7;
   --bg-hover: #EBEDF0;
   --border: #D8DCE3;
@@ -22,9 +22,10 @@
   --status-error-soft: #C81E1E14;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
-  border-radius: 0 !important;
 }
 
 html,
@@ -44,8 +45,9 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Primary Electric Cobalt CTA — sharp 0px editorial terminal */
+/* Primary Electric Cobalt CTA */
 .btn-primary {
+  border-radius: 0.75rem;
   background: var(--accent);
   color: #FFFFFF;
   border: 1px solid var(--accent);
@@ -64,6 +66,7 @@ body {
 
 /* Strong Ink Action Button */
 .btn-ink {
+  border-radius: 0.75rem;
   background: var(--ink);
   color: #FFFFFF;
   border: 1px solid var(--ink);
@@ -75,8 +78,9 @@ body {
   border-color: var(--accent);
 }
 
-/* Crisp Hairline Outline Button */
+/* Soft Surface Outline Button */
 .btn-outline {
+  border-radius: 0.625rem;
   background: #FFFFFF;
   color: var(--ink);
   border: 1px solid var(--border);
@@ -89,6 +93,7 @@ body {
 }
 
 .btn-outline-strong {
+  border-radius: 0.625rem;
   background: #FFFFFF;
   color: var(--ink);
   border: 1px solid var(--border-strong);
@@ -102,21 +107,23 @@ body {
 /* Focus visible */
 :focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
-/* Terminal scrollbars */
+/* Soft scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-subtle);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #C4C9D2;
+  background: #C9CED6;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

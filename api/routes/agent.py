@@ -72,7 +72,12 @@ def _agent_rate_key(request: Request) -> str:
     regular per-IP / per-key identity, so rotating junk headers gives no
     fresh quota. The global per-IP middleware quota still caps abuse.
     """
-    token = (request.headers.get("X-Session-Token") or "").strip()
+    raw_token = (
+        request.headers.get("X-Session-Token")
+        or request.query_params.get("session_token")
+        or ""
+    )
+    token = raw_token.strip()
     if SESSION_TOKEN_RE.match(token):
         return f"session:{token}"
     return rate_limit_identity(request)

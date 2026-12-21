@@ -20,20 +20,20 @@ interface ObsidianChartProps {
 
 const STATUS_LABELS: Record<string, Record<Language, { label: string; style: string }>> = {
   observed: {
-    fr: { label: "OBSERVÉ", style: "text-[#00875A] border-[#00875A]/30 bg-[#00875A14]" },
-    en: { label: "OBSERVED", style: "text-[#00875A] border-[#00875A]/30 bg-[#00875A14]" },
+    fr: { label: "OBSERVÉ", style: "bg-[#00875A]/10 text-[#00875A]" },
+    en: { label: "OBSERVED", style: "bg-[#00875A]/10 text-[#00875A]" },
   },
   imputed: {
-    fr: { label: "IMPUTÉ", style: "text-[#B76E00] border-[#B76E00]/30 bg-[#B76E0014]" },
-    en: { label: "IMPUTED", style: "text-[#B76E00] border-[#B76E00]/30 bg-[#B76E0014]" },
+    fr: { label: "IMPUTÉ", style: "bg-[#B76E00]/10 text-[#B76E00]" },
+    en: { label: "IMPUTED", style: "bg-[#B76E00]/10 text-[#B76E00]" },
   },
   mixed: {
-    fr: { label: "MIXTE", style: "text-[#B76E00] border-[#B76E00]/30 bg-[#B76E0014]" },
-    en: { label: "MIXED", style: "text-[#B76E00] border-[#B76E00]/30 bg-[#B76E0014]" },
+    fr: { label: "MIXTE", style: "bg-[#B76E00]/10 text-[#B76E00]" },
+    en: { label: "MIXED", style: "bg-[#B76E00]/10 text-[#B76E00]" },
   },
   projected_reliable: {
-    fr: { label: "PROJETÉ", style: "text-[#5B46F6] border-[#5B46F6]/30 bg-[#5B46F614]" },
-    en: { label: "PROJECTED", style: "text-[#5B46F6] border-[#5B46F6]/30 bg-[#5B46F614]" },
+    fr: { label: "PROJETÉ", style: "bg-[#5B46F6]/10 text-[#5B46F6]" },
+    en: { label: "PROJECTED", style: "bg-[#5B46F6]/10 text-[#5B46F6]" },
   },
 };
 
@@ -102,7 +102,7 @@ function EChartCanvas({ spec, locale, height = 260 }: { spec: ChartSpec; locale:
 
   if (!option) {
     return (
-      <div className="font-mono-term flex h-40 items-center justify-center border border-[#D8DCE3] bg-[#F4F5F7] text-[11px] uppercase tracking-wider text-[#7A818E]">
+      <div className="font-mono-term flex h-40 items-center justify-center rounded-xl bg-[#F4F5F7] text-[11px] uppercase tracking-wider text-[#7A818E] ring-1 ring-black/[0.04]">
         {locale === "fr" ? "Données insuffisantes" : "Insufficient data"}
       </div>
     );
@@ -119,6 +119,15 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
   const badge = spec.status ? STATUS_LABELS[spec.status]?.[locale] : undefined;
   // KPI tiles and tables are DOM components, not ECharts canvases.
   const supportsImageExport = spec.kind !== "kpi" && spec.kind !== "table";
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
 
   const downloadCsv = () => {
     const csv = chartToCsv(spec);
@@ -150,8 +159,8 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
   const renderExportControls = (variant: "compact" | "full") => {
     const base =
       variant === "compact"
-        ? "font-mono-term btn-outline h-7 px-1.5 text-[9.5px] font-semibold uppercase tracking-wider disabled:opacity-50"
-        : "btn-outline-strong font-mono-term flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold uppercase disabled:opacity-50";
+        ? "font-mono-term inline-flex h-7 items-center rounded-lg bg-[#F4F5F7] px-2 text-[9.5px] font-semibold uppercase tracking-wider text-[#4A505C] transition-all duration-150 hover:bg-[#0047FF]/10 hover:text-[#0047FF] active:scale-95 disabled:cursor-default disabled:opacity-50"
+        : "font-mono-term inline-flex h-8 items-center rounded-full bg-[#F4F5F7] px-3.5 text-[11px] font-semibold uppercase tracking-wider text-[#4A505C] transition-all duration-150 hover:bg-[#0047FF]/10 hover:text-[#0047FF] active:scale-95 disabled:cursor-default disabled:opacity-50";
     return (
       <>
         <button
@@ -187,11 +196,11 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
   const renderContent = (height: number) => {
     if (spec.kind === "kpi" && spec.kpis?.length) {
       return (
-        <div className="grid grid-cols-2 border-t border-l border-[#D8DCE3]">
+        <div className="grid grid-cols-2 gap-2.5">
           {spec.kpis.map((item, idx) => (
             <div
               key={`${item.label}-${idx}`}
-              className="border-r border-b border-[#D8DCE3] bg-[#F4F5F7] p-3.5"
+              className="rounded-2xl bg-[#F4F5F7] p-3.5 transition-colors duration-150 hover:bg-[#EEF1F6]"
             >
               <div className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7A818E]">
                 {item.label}
@@ -224,14 +233,14 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
 
     if (spec.kind === "table" && spec.columns?.length && spec.rows?.length) {
       return (
-        <div className="max-h-72 overflow-auto border border-[#D8DCE3]">
+        <div className="max-h-72 overflow-auto rounded-xl ring-1 ring-black/[0.05]">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="font-mono-term sticky top-0 bg-[#F4F5F7] text-[10px] font-semibold uppercase tracking-[0.06em] text-[#4A505C]">
               <tr>
                 {spec.columns.map((col) => (
                   <th
                     key={col.key}
-                    className={`border-b border-[#D8DCE3] px-3 py-2 ${
+                    className={`border-b border-black/[0.05] px-3 py-2 ${
                       col.align === "right" ? "text-right" : ""
                     }`}
                   >
@@ -240,9 +249,9 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#D8DCE3]">
+            <tbody className="divide-y divide-black/[0.04]">
               {spec.rows.slice(0, 50).map((row, idx) => (
-                <tr key={idx} className="transition-colors hover:bg-[#F4F5F7]">
+                <tr key={idx} className="transition-colors duration-150 hover:bg-[#F7F8FA]">
                   {spec.columns!.map((col) => {
                     const val = row[col.key];
                     const formatted =
@@ -279,48 +288,51 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
 
   return (
     <>
-      <article className="border border-[#D8DCE3] bg-white">
-        <div className="flex items-start justify-between gap-3 border-b border-[#D8DCE3] bg-[#F4F5F7] px-3.5 py-2.5">
-          <div className="min-w-0">
-            <h3 className="truncate text-[13px] font-bold tracking-[-0.01em] text-[#0D0F12]">
-              {spec.title}
-            </h3>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-[#4A505C]">
-              {spec.subtitle ? <span>{spec.subtitle}</span> : null}
-              {spec.unit ? (
-                <span className="font-mono-term font-medium text-[#0D0F12]">{spec.unit}</span>
-              ) : null}
-              {badge ? (
-                <span
-                  className={`font-mono-term border px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider ${badge.style}`}
-                >
-                  {badge.label}
-                </span>
-              ) : null}
+      <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/[0.06] transition-shadow duration-200 hover:shadow-md">
+        <div className="px-4 pb-2 pt-3.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="truncate text-[13px] font-bold tracking-[-0.01em] text-[#0D0F12]">
+                {spec.title}
+              </h3>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#4A505C]">
+                {spec.subtitle ? <span>{spec.subtitle}</span> : null}
+                {spec.unit ? (
+                  <span className="font-mono-term font-medium text-[#0D0F12]">{spec.unit}</span>
+                ) : null}
+                {badge ? (
+                  <span
+                    className={`font-mono-term rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${badge.style}`}
+                  >
+                    {badge.label}
+                  </span>
+                ) : null}
+              </div>
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {renderExportControls("compact")}
             <button
               type="button"
               onClick={() => setExpanded(true)}
               title={locale === "fr" ? "Plein écran" : "Fullscreen"}
-              className="btn-outline flex h-7 w-7 items-center justify-center"
+              aria-label={locale === "fr" ? "Ouvrir en plein écran" : "Open fullscreen"}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F4F5F7] text-[#4A505C] transition-all duration-150 hover:bg-[#0047FF]/10 hover:text-[#0047FF] active:scale-95"
             >
               <IconExpand />
             </button>
           </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1">
+            {renderExportControls("compact")}
+          </div>
         </div>
 
-        <div className="p-3.5">{renderContent(240)}</div>
+        <div className="px-3 pb-2">{renderContent(240)}</div>
 
-        <div className="font-mono-term flex items-center justify-between border-t border-[#D8DCE3] px-3.5 py-2 text-[10px] uppercase tracking-[0.04em] text-[#7A818E]">
+        <div className="font-mono-term flex items-center justify-between gap-2 px-4 pb-3 text-[9.5px] uppercase tracking-[0.04em] text-[#7A818E]">
           <span className="truncate">{spec.source}</span>
           {spec.period ? <span className="shrink-0">{spec.period}</span> : null}
         </div>
 
         {exportError ? (
-          <div className="border-t border-[#C81E1E]/30 bg-[#C81E1E14] px-3.5 py-2 text-[11px] font-medium text-[#C81E1E]">
+          <div className="mx-3 mb-3 rounded-xl bg-[#C81E1E]/[0.08] px-3.5 py-2 text-[11px] font-medium text-[#C81E1E]">
             {exportError}
           </div>
         ) : null}
@@ -328,35 +340,45 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
 
       {expanded ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0F12]/50 p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0F12]/45 p-4 backdrop-blur-sm sm:p-6"
           onClick={() => setExpanded(false)}
         >
           <div
-            className="w-full max-w-5xl border border-[#0D0F12] bg-white"
+            role="dialog"
+            aria-modal="true"
+            aria-label={spec.title}
+            className="w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-black/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#D8DCE3] bg-[#F4F5F7] px-5 py-3.5">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4 sm:px-6">
+              <div className="min-w-0">
                 <h2 className="text-[16px] font-bold tracking-tight text-[#0D0F12]">
                   {spec.title}
                 </h2>
-                <p className="font-mono-term mt-0.5 text-[10.5px] uppercase tracking-wider text-[#7A818E]">
+                <p className="font-mono-term mt-1 text-[10.5px] uppercase tracking-wider text-[#7A818E]">
                   {spec.source}
                   {spec.period ? ` · ${spec.period}` : ""}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {renderExportControls("full")}
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  className="btn-outline-strong flex h-8 w-8 items-center justify-center"
+                  title={locale === "fr" ? "Fermer" : "Close"}
+                  aria-label={locale === "fr" ? "Fermer le plein écran" : "Close fullscreen"}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#0D0F12] text-white transition-all duration-150 hover:bg-[#0047FF] active:scale-95"
                 >
                   <IconClose />
                 </button>
               </div>
             </div>
-            <div className="p-5">{renderContent(460)}</div>
+            <div className="px-5 pb-5 sm:px-6 sm:pb-6">{renderContent(460)}</div>
+            {exportError ? (
+              <div className="mx-5 mb-4 rounded-xl bg-[#C81E1E]/[0.08] px-3.5 py-2 text-[11px] font-medium text-[#C81E1E] sm:mx-6">
+                {exportError}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

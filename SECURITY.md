@@ -123,18 +123,22 @@ counters are per-process.
 
 - **Server memory scope**: `SessionStore` keys conversations by
   `(session_token, conversation_id)`. The optional token is validated against
-  `[A-Za-z0-9_-]{8,64}` (body field `session_token` or `X-Session-Token`
-  header), generated client-side per tab with the Web Crypto API, and is not an
-  authentication credential. It prevents one browser session from reading
-  another's history even when a `conversation_id` is reused; the unknown-scope
-  fallback (`scope=""`) remains for API compatibility. Sessions stay bounded
-  (TTL, LRU, message cap) and thread-safe; the frontend stores its history in
-  `sessionStorage` and removes the former `localStorage` key on startup.
+  `[A-Za-z0-9_-]{8,64}` (body field `session_token`, `X-Session-Token` header
+  or `session_token` query parameter), generated client-side per tab with the
+  Web Crypto API, and is not an authentication credential. It prevents one
+  browser session from reading another's history even when a
+  `conversation_id` is reused; the unknown-scope fallback (`scope=""`) remains
+  for API compatibility. Sessions stay bounded (TTL, LRU, message cap) and
+  thread-safe; the frontend stores its history in `sessionStorage` and removes
+  the former `localStorage` key on startup. The browser client sends the token
+  in the JSON body and as a query parameter (for the per-session quota) rather
+  than a custom `X-Session-Token` header, so requests stay CORS-preflight safe
+  while an older API revision is still deployed.
 - **Per-session agent quota**: `/agent/chat` and `/agent/chat/stream` use a
-  well-formed `X-Session-Token` as the rate-limit key (`6/min · 40/h` per
-  session), so concurrent users behind one IP/NAT do not starve each other; the
-  global per-IP quota still caps abuse, and junk tokens cannot mint fresh
-  buckets beyond the fallback IP key.
+  well-formed `X-Session-Token` header or `session_token` query parameter as
+  the rate-limit key (`6/min · 40/h` per session), so concurrent users behind
+  one IP/NAT do not starve each other; the global per-IP quota still caps
+  abuse, and junk tokens cannot mint fresh buckets beyond the fallback IP key.
 - **External reference lookup** (`api/reference_search.py`,
   `search_reference` tool): key-less MediaWiki API on the fixed hosts
   `fr.wikipedia.org` / `en.wikipedia.org` (no user-controlled host, SSRF-safe

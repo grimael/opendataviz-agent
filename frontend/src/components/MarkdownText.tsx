@@ -16,7 +16,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="font-mono-term border border-[#D8DCE3] bg-[#F4F5F7] px-1.5 py-0.5 text-[12px] text-[#0047FF]"
+          className="font-mono-term rounded-md bg-[#F4F5F7] px-1.5 py-0.5 text-[12px] text-[#0047FF]"
         >
           {part.slice(1, -1)}
         </code>
@@ -37,7 +37,7 @@ export function MarkdownText({ content }: { content: string }) {
       <ul key={key} className="my-2.5 space-y-1.5 pl-4">
         {listItems.map((item, i) => (
           <li key={i} className="relative pl-1 text-[14px] leading-[1.66] text-[#2A2F38]">
-            <span className="absolute -left-3.5 top-[0.65em] h-1.5 w-1.5 bg-[#0047FF]" />
+            <span className="absolute -left-3.5 top-[0.65em] h-1.5 w-1.5 rounded-full bg-[#0047FF]" />
             {renderInline(item)}
           </li>
         ))}

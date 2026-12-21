@@ -328,10 +328,11 @@ Garde-fous :
   architecture multi-instances nécessitera un stockage partagé (Redis).
   La clé est le couple `(session_token, conversation_id)` : le jeton opaque
   optionnel `session_token` (corps de requête, motif `[A-Za-z0-9_-]{8,64}`,
-  aussi transmis en en-tête `X-Session-Token`) isole la mémoire entre sessions
-  navigateur, même si un `conversation_id` est réutilisé ou deviné ; sans jeton,
-  le scope vide conserve la compatibilité. L'en-tête sert aussi de clé de quota
-  par session (le quota global par IP reste appliqué). `conversation_id` est
+  accepté aussi en en-tête `X-Session-Token` ou en paramètre de requête
+  `session_token`) isole la mémoire entre sessions navigateur, même si un
+  `conversation_id` est réutilisé ou deviné ; sans jeton, le scope vide conserve
+  la compatibilité. Le jeton sert aussi de clé de quota par session (le quota
+  global par IP reste appliqué). `conversation_id` est
   fourni par le client (motif `[A-Za-z0-9_-]{1,64}`) et simplement réémis dans
   la réponse lorsqu'il est présent.
 - **Ambiguïté** : une mention ambiguë (ex. « Congo », « CO2 ») déclenche une
@@ -407,17 +408,25 @@ seule l'API est appelée (`/health`, `/agent/chat/stream` en SSE).
   en `sessionStorage` (plus en `localStorage`) et purgé à la fermeture de
   l'onglet/navigateur ; l'ancienne clé locale `odv-agent-terminal-v2` est
   supprimée au démarrage. Un jeton aléatoire par session (`sess_…`, généré via
-  `crypto`) est envoyé dans le corps (`session_token`) et l'en-tête
-  `X-Session-Token` ; le serveur scope sa mémoire par ce jeton et applique le
-  quota par session. Un nouvel onglet/navigateur ne voit donc pas le travail
-  précédent, même avec un `conversation_id` identique.
-- **Copie et téléchargement** : bouton copier sur chaque message utilisateur,
-  chaque réponse de l'agent et sur l'analyse complète (avec sources) ; export
-  de l'analyse en `.txt`. Presse-papiers avec repli `execCommand` et retour
-  visuel « Copié ». Les graphiques s'exportent en **CSV, PNG et SVG** (les
-  types `kpi` et `table`, rendus en composants React, n'exportent qu'en CSV) ;
-  le PNG/SVG est rendu hors écran depuis la spec validée avec titre et fond
-  blanc.
+  `crypto`) est envoyé dans le corps (`session_token`) et en paramètre d'URL
+  (`?session_token=…`) pour le quota par session, sans en-tête personnalisé qui
+  déclencherait un préflight CORS ; l'API accepte aussi `X-Session-Token`. Le
+  serveur scope sa mémoire par ce jeton et applique le quota par session. Un
+  nouvel onglet/navigateur ne voit donc pas le travail précédent, même avec un
+  `conversation_id` identique.
+- **Copie et téléchargement** : petite icône de copie (façon ChatGPT/Claude/
+  Copilot, sans libellé visible) sur chaque message utilisateur, chaque réponse
+  de l'agent et sur l'analyse complète (avec sources) ; export de l'analyse et
+  de chaque réponse en `.txt`. Presse-papiers avec repli `execCommand` et
+  passage temporaire de l'icône en coche. Les graphiques s'exportent en
+  **CSV, PNG et SVG** (les types `kpi` et `table`, rendus en composants React,
+  n'exportent qu'en CSV) ; le PNG/SVG est rendu hors écran depuis la spec
+  validée avec titre et fond blanc.
+- **Interface** : mise en page souple inspirée des copilotes modernes (bulles
+  utilisateur arrondies, réponses sans cadre, cartes de suggestion et de
+  graphiques arrondies avec ombres douces, composer flottant, transitions
+  discrètes), identité OpenDataViz conservée (bleu cobalt, Space Grotesk, IBM
+  Plex Mono).
 - **Zone d'écriture dynamique** : la zone de saisie s'agrandit automatiquement
   avec le texte (jusqu'à 144 px, puis défilement interne) et revient à sa
   taille initiale après envoi.

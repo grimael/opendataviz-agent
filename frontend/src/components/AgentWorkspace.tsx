@@ -132,6 +132,16 @@ function analysisFileName(title: string): string {
   return `${stem || "analyse"}.txt`;
 }
 
+function downloadTextFile(text: string, filename: string) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export function AgentWorkspace() {
   const [locale, setLocale] = useState<Language>("fr");
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -422,25 +432,20 @@ export function AgentWorkspace() {
 
   const downloadAnalysis = () => {
     if (!analysisText) return;
-    const blob = new Blob([analysisText], { type: "text/plain;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = analysisFileName(activeConv?.title ?? "");
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(analysisText, analysisFileName(activeConv?.title ?? ""));
   };
 
   const isEmpty = !activeConv || activeConv.messages.length === 0;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white text-[#0D0F12]">
-      {/* LEFT SIDEBAR — Crisp Swiss Terminal */}
-      <aside className="hidden w-[256px] shrink-0 flex-col border-r border-[#D8DCE3] bg-[#F4F5F7] md:flex">
-        {/* LOGO LOCKUP — Exact match with opendataviz.onrender.com */}
-        <div className="flex h-16 items-center gap-3 border-b border-[#D8DCE3] bg-white px-4">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F7F8FA] text-[#0D0F12]">
+      {/* LEFT SIDEBAR */}
+      <aside className="hidden w-[260px] shrink-0 flex-col border-r border-black/[0.06] bg-[#F7F8FA] md:flex">
+        <div className="flex h-16 items-center gap-3 px-4">
           <div className="group flex min-w-0 items-center gap-3">
-            <BrandMark size={32} />
+            <span className="rounded-xl shadow-sm">
+              <BrandMark size={34} className="rounded-xl" />
+            </span>
             <div className="min-w-0 leading-none">
               <div className="text-[16px] font-bold tracking-tight text-[#0D0F12]">
                 Open<span className="text-[#0047FF]">Data</span>Viz
@@ -452,40 +457,48 @@ export function AgentWorkspace() {
           </div>
         </div>
 
-        <div className="border-b border-[#D8DCE3] p-3">
+        <div className="px-3 pb-2 pt-1">
           <button
             type="button"
             onClick={createConversation}
-            className="btn-primary flex w-full items-center justify-center gap-2 px-3.5 py-2.5 text-[12.5px] font-bold tracking-[-0.01em]"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0047FF] px-3.5 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-[#0047FF]/25 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/25 active:scale-[0.98]"
           >
             <IconPlus />
             {locale === "fr" ? "Nouvelle analyse" : "New analysis"}
           </button>
         </div>
 
-        <div className="font-mono-term border-b border-[#D8DCE3] bg-white px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7A818E]">
+        <div className="font-mono-term px-4 pb-1.5 pt-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7A818E]">
           {locale === "fr" ? "Historique des sessions" : "Session history"}
         </div>
 
-        <nav className="flex-1 divide-y divide-[#D8DCE3] overflow-y-auto">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
           {conversations.map((c) => {
             const active = c.id === activeConv?.id;
             return (
               <div
                 key={c.id}
                 onClick={() => setActiveId(c.id)}
-                className={`group flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-[12.5px] transition-colors ${
+                className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[12.5px] transition-all duration-150 ${
                   active
-                    ? "border-l-2 border-l-[#0047FF] bg-white font-semibold text-[#0047FF]"
-                    : "text-[#4A505C] hover:bg-[#EBEDF0] hover:text-[#0D0F12]"
+                    ? "bg-white font-semibold text-[#0D0F12] shadow-sm ring-1 ring-black/[0.05]"
+                    : "text-[#4A505C] hover:bg-black/[0.04] hover:text-[#0D0F12]"
                 }`}
               >
-                <span className="truncate">{c.title}</span>
+                <span className="truncate">
+                  <span
+                    className={`mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${
+                      active ? "bg-[#0047FF]" : "bg-transparent"
+                    }`}
+                  />
+                  {c.title}
+                </span>
                 <button
                   type="button"
                   onClick={(e) => deleteConversation(c.id, e)}
-                  className="opacity-0 transition-opacity hover:text-[#C81E1E] group-hover:opacity-100"
+                  className="rounded-md p-1 text-[#7A818E] opacity-0 transition-all hover:bg-[#C81E1E]/10 hover:text-[#C81E1E] group-hover:opacity-100 focus-visible:opacity-100"
                   title={locale === "fr" ? "Supprimer" : "Delete"}
+                  aria-label={locale === "fr" ? "Supprimer la conversation" : "Delete conversation"}
                 >
                   <IconTrash />
                 </button>
@@ -494,26 +507,35 @@ export function AgentWorkspace() {
           })}
         </nav>
 
-        {/* SYSTEM STATUS BLOCK */}
-        <div className="border-t border-[#D8DCE3] bg-white p-3.5">
+        {/* SYSTEM STATUS CARD */}
+        <div className="m-3 rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-black/[0.05]">
           <div className="flex items-center justify-between">
             <span className="font-mono-term flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#0D0F12]">
               <IconNodes className="text-[#0047FF]" />
               LangGraph
             </span>
-            <span className="font-mono-term border border-[#00875A]/30 bg-[#00875A14] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
+            <span className="font-mono-term inline-flex items-center gap-1.5 rounded-full bg-[#00875A]/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  healthState === "ok"
+                    ? "bg-[#00875A]"
+                    : healthState === "offline"
+                      ? "bg-[#C81E1E]"
+                      : "bg-[#B76E00] animate-blink"
+                }`}
+              />
               STATEGRAPH
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-2 border-t border-l border-[#D8DCE3]">
-            <div className="border-r border-b border-[#D8DCE3] bg-[#F4F5F7] px-2.5 py-2">
-              <div className="font-mono-term text-[14px] font-bold text-[#0D0F12]">54</div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
+              <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">54</div>
               <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
                 {locale === "fr" ? "PAYS" : "COUNTRIES"}
               </div>
             </div>
-            <div className="border-r border-b border-[#D8DCE3] bg-[#F4F5F7] px-2.5 py-2">
-              <div className="font-mono-term text-[14px] font-bold text-[#0D0F12]">124</div>
+            <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
+              <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">124</div>
               <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
                 {locale === "fr" ? "INDICATEURS" : "INDICATORS"}
               </div>
@@ -523,12 +545,14 @@ export function AgentWorkspace() {
       </aside>
 
       {/* CENTER CONVERSATION STAGE */}
-      <main className="flex min-w-0 flex-1 flex-col bg-white">
+      <main className="flex min-w-0 flex-1 flex-col bg-[#F7F8FA]">
         {/* TOPBAR */}
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-[#D8DCE3] bg-white px-5">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-black/[0.05] bg-white/80 px-4 backdrop-blur-md sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="md:hidden">
-              <BrandMark size={28} />
+              <span className="rounded-lg">
+                <BrandMark size={28} className="rounded-lg" />
+              </span>
             </div>
             <div className="min-w-0">
               <div className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0047FF]">
@@ -540,9 +564,9 @@ export function AgentWorkspace() {
                 {activeConv?.title ?? (locale === "fr" ? "Nouvelle analyse" : "New analysis")}
               </div>
             </div>
-            <span className="font-mono-term hidden items-center gap-2 border border-[#D8DCE3] bg-[#F4F5F7] px-2.5 py-1 text-[10.5px] font-medium uppercase tracking-wider text-[#4A505C] sm:inline-flex">
+            <span className="font-mono-term hidden items-center gap-2 rounded-full bg-[#F4F5F7] px-3 py-1 text-[10.5px] font-medium uppercase tracking-wider text-[#4A505C] sm:inline-flex">
               <span
-                className={`h-2 w-2 ${
+                className={`h-2 w-2 rounded-full ${
                   healthState === "ok"
                     ? "bg-[#00875A]"
                     : healthState === "offline"
@@ -558,18 +582,18 @@ export function AgentWorkspace() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {/* Segmented FR / EN toggle */}
-            <div className="flex border border-[#D8DCE3]">
+            <div className="flex rounded-full bg-[#F4F5F7] p-0.5">
               {(["fr", "en"] as const).map((lang) => (
                 <button
                   key={lang}
                   type="button"
                   onClick={() => setLocale(lang)}
-                  className={`font-mono-term px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider transition-colors ${
+                  className={`font-mono-term rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider transition-all duration-150 ${
                     locale === lang
-                      ? "bg-[#0D0F12] text-white"
-                      : "bg-white text-[#4A505C] hover:bg-[#F4F5F7]"
+                      ? "bg-white text-[#0D0F12] shadow-sm"
+                      : "text-[#7A818E] hover:text-[#0D0F12]"
                   }`}
                 >
                   {lang}
@@ -580,14 +604,16 @@ export function AgentWorkspace() {
             <button
               type="button"
               onClick={() => setStudioOpen((v) => !v)}
-              className={`font-mono-term flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-colors ${
-                studioOpen ? "btn-ink" : "btn-outline-strong"
+              className={`font-mono-term flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-all duration-150 active:scale-95 ${
+                studioOpen
+                  ? "border-[#0D0F12] bg-[#0D0F12] text-white shadow-sm"
+                  : "border-black/10 bg-white text-[#4A505C] shadow-sm hover:bg-[#F4F5F7] hover:text-[#0D0F12]"
               }`}
             >
               <IconPanel />
               <span className="hidden sm:inline">Studio</span>
               {allCharts.length > 0 ? (
-                <span className="ml-0.5 bg-[#0047FF] px-1.5 py-0.5 text-[9.5px] text-white">
+                <span className="ml-0.5 rounded-full bg-[#0047FF] px-1.5 py-0.5 text-[9.5px] leading-none text-white">
                   {allCharts.length}
                 </span>
               ) : null}
@@ -596,18 +622,18 @@ export function AgentWorkspace() {
         </header>
 
         {/* SCROLLABLE BODY */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto scroll-smooth px-4 py-6 sm:px-6">
           <div className="mx-auto max-w-3xl">
             {isEmpty ? (
               <div className="flex min-h-[calc(100vh-230px)] flex-col justify-center py-6">
-                <div className="font-mono-term mb-4 inline-flex w-fit items-center gap-2 border border-[#0047FF]/30 bg-[#0047FF14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
+                <div className="font-mono-term mb-4 inline-flex w-fit items-center gap-2 rounded-full bg-[#0047FF]/10 px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
                   <IconNodes />
                   {locale === "fr"
                     ? "LANGGRAPH · GEMINI · DUCKDB READ-ONLY"
                     : "LANGGRAPH · GEMINI · DUCKDB READ-ONLY"}
                 </div>
 
-                <h1 className="max-w-2xl text-[34px] font-bold leading-[1.03] tracking-[-0.03em] text-[#0D0F12] sm:text-[48px]">
+                <h1 className="max-w-2xl text-[34px] font-bold leading-[1.05] tracking-[-0.03em] text-[#0D0F12] sm:text-[48px]">
                   {locale === "fr" ? (
                     <>
                       L&apos;intelligence économique africaine,{" "}
@@ -627,22 +653,24 @@ export function AgentWorkspace() {
                     : "Query 54 economies and 124 verified indicators. The agent combines guarded SQL, deterministic analytics, and interactive charts."}
                 </p>
 
-                {/* Crisp 2x2 hairline terminal grid */}
-                <div className="mt-8 grid w-full grid-cols-1 border-t border-l border-[#D8DCE3] sm:grid-cols-2">
+                {/* Soft suggestion cards */}
+                <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
                   {SUGGESTIONS[locale].map((s) => (
                     <button
                       key={s.title}
                       type="button"
                       onClick={() => sendMessage(s.prompt)}
-                      className="group flex flex-col justify-between border-r border-b border-[#D8DCE3] bg-white p-4 text-left transition-colors hover:bg-[#F4F5F7]"
+                      className="group flex flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(13,15,18,0.04)] ring-1 ring-black/[0.06] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/[0.05] hover:ring-[#0047FF]/25 active:translate-y-0"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-term text-[10px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
+                        <span className="font-mono-term rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
                           {s.code} / {s.tag}
                         </span>
-                        <IconArrowUpRight className="text-[#7A818E] transition-colors group-hover:text-[#0047FF]" />
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F4F5F7] text-[#7A818E] transition-all duration-200 group-hover:bg-[#0047FF] group-hover:text-white">
+                          <IconArrowUpRight size={12} />
+                        </span>
                       </div>
-                      <div className="mt-2.5 text-[15px] font-bold tracking-[-0.015em] text-[#0D0F12]">
+                      <div className="mt-3 text-[15px] font-bold tracking-[-0.015em] text-[#0D0F12]">
                         {s.title}
                       </div>
                       <div className="mt-1 line-clamp-2 text-[12.5px] leading-[1.5] text-[#4A505C]">
@@ -653,19 +681,19 @@ export function AgentWorkspace() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-6 pb-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8DCE3] pb-2">
+              <div className="space-y-7 pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                   <span className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7A818E]">
                     {locale === "fr"
                       ? `${activeConv.messages.length} message(s) · session isolée`
                       : `${activeConv.messages.length} message(s) · isolated session`}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-0.5">
                     <CopyButton
                       text={analysisText}
-                      label={locale === "fr" ? "Copier l'analyse" : "Copy analysis"}
-                      copiedLabel={locale === "fr" ? "Analyse copiée" : "Analysis copied"}
-                      className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12]"
+                      title={locale === "fr" ? "Copier l'analyse complète" : "Copy full analysis"}
+                      copiedTitle={locale === "fr" ? "Analyse copiée" : "Analysis copied"}
+                      className="opacity-70 hover:opacity-100"
                     />
                     <button
                       type="button"
@@ -676,10 +704,14 @@ export function AgentWorkspace() {
                           ? "Télécharger l'analyse en texte"
                           : "Download analysis as text"
                       }
-                      className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12] disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label={
+                        locale === "fr"
+                          ? "Télécharger l'analyse en texte"
+                          : "Download analysis as text"
+                      }
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#5F6673] transition-all duration-150 hover:bg-black/[0.06] hover:text-[#0D0F12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF]/50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <IconExport />
-                      {locale === "fr" ? "TXT" : "TXT"}
+                      <IconExport size={14} />
                     </button>
                   </div>
                 </div>
@@ -687,70 +719,75 @@ export function AgentWorkspace() {
                 {activeConv.messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={msg.role === "user" ? "flex justify-end" : "flex justify-start"}
+                    className={msg.role === "user" ? "flex flex-col items-end" : "flex justify-start"}
                   >
                     {msg.role === "user" ? (
-                      <div className="max-w-[82%] border border-[#0D0F12] bg-[#0D0F12] px-4 py-3 text-[14px] font-medium leading-[1.55] text-white">
-                        <div>{msg.content}</div>
-                        <div className="mt-2 flex justify-end border-t border-white/15 pt-1.5">
-                          <CopyButton
-                            text={msg.content}
-                            label={locale === "fr" ? "Copier" : "Copy"}
-                            copiedLabel={locale === "fr" ? "Copié" : "Copied"}
-                            className="font-mono-term inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/70 transition-colors hover:text-white"
-                          />
+                      <div className="group flex max-w-[85%] flex-col items-end gap-1">
+                        <div className="whitespace-pre-wrap rounded-3xl rounded-br-lg bg-[#0047FF] px-4 py-2.5 text-[14px] font-medium leading-[1.55] text-white shadow-sm shadow-[#0047FF]/20">
+                          {msg.content}
                         </div>
+                        <CopyButton
+                          text={msg.content}
+                          title={locale === "fr" ? "Copier le message" : "Copy message"}
+                          copiedTitle={locale === "fr" ? "Message copié" : "Message copied"}
+                          className="opacity-50 group-hover:opacity-100"
+                        />
                       </div>
                     ) : (
-                      <div className="w-full space-y-2">
-                        <div className="flex items-center gap-2 text-[11px] text-[#4A505C]">
-                          <BrandMark size={20} />
-                          <span className="font-bold tracking-tight text-[#0D0F12]">
-                            Open<span className="text-[#0047FF]">Data</span>Viz Agent
-                          </span>
-                          <span className="text-[#D8DCE3]">/</span>
-                          <span className="font-mono-term inline-flex items-center gap-1 border border-[#00875A]/30 bg-[#00875A14] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
-                            <IconShield />
-                            {locale === "fr" ? "VÉRIFIÉ" : "GROUNDED"}
+                      <div className="group flex w-full gap-3">
+                        <div className="mt-0.5 shrink-0">
+                          <span className="block rounded-xl shadow-sm">
+                            <BrandMark size={28} className="rounded-xl" />
                           </span>
                         </div>
-
-                        {msg.tools && msg.tools.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {msg.tools.map((t, i) => (
-                              <span
-                                key={`${t.name}-${i}`}
-                                className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-medium text-[#4A505C]"
-                              >
-                                <IconTerminal className="text-[#0047FF]" />
-                                {t.name}
-                              </span>
-                            ))}
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#4A505C]">
+                            <span className="font-bold tracking-tight text-[#0D0F12]">
+                              Open<span className="text-[#0047FF]">Data</span>Viz Agent
+                            </span>
+                            <span className="font-mono-term inline-flex items-center gap-1 rounded-full bg-[#00875A]/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
+                              <IconShield size={11} />
+                              {locale === "fr" ? "VÉRIFIÉ" : "GROUNDED"}
+                            </span>
                           </div>
-                        ) : null}
 
-                        <div className="border border-[#D8DCE3] bg-white px-5 py-4">
-                          {msg.content ? (
-                            <MarkdownText content={msg.content} />
-                          ) : msg.streaming ? (
-                            <div className="font-mono-term flex items-center gap-2.5 py-1 text-[11.5px] uppercase tracking-wider text-[#4A505C]">
-                              <span className="h-2 w-2 bg-[#0047FF] animate-blink" />
-                              {activeTools.length > 0
-                                ? `${locale === "fr" ? "EXÉCUTION" : "RUNNING"} ${activeTools[activeTools.length - 1]}`
-                                : locale === "fr"
-                                  ? "LANGGRAPH EN COURS..."
-                                  : "LANGGRAPH REASONING..."}
+                          {msg.tools && msg.tools.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.tools.map((t, i) => (
+                                <span
+                                  key={`${t.name}-${i}`}
+                                  className="font-mono-term inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-0.5 text-[10px] font-medium text-[#4A505C]"
+                                >
+                                  <IconTerminal size={11} className="text-[#0047FF]" />
+                                  {t.name}
+                                </span>
+                              ))}
                             </div>
                           ) : null}
 
-                          {msg.error ? (
-                            <div className="mt-2 border border-[#C81E1E]/30 bg-[#C81E1E14] px-3.5 py-2.5 text-[12.5px] font-medium text-[#C81E1E]">
-                              {msg.error}
-                            </div>
-                          ) : null}
+                          <div className="min-w-0">
+                            {msg.content ? (
+                              <MarkdownText content={msg.content} />
+                            ) : msg.streaming ? (
+                              <div className="font-mono-term flex items-center gap-2.5 py-1 text-[11.5px] uppercase tracking-wider text-[#4A505C]">
+                                <span className="h-2 w-2 rounded-full bg-[#0047FF] animate-blink" />
+                                {activeTools.length > 0
+                                  ? `${locale === "fr" ? "EXÉCUTION" : "RUNNING"} ${activeTools[activeTools.length - 1]}`
+                                  : locale === "fr"
+                                    ? "LANGGRAPH EN COURS..."
+                                    : "LANGGRAPH REASONING..."}
+                              </div>
+                            ) : null}
+
+                            {msg.error ? (
+                              <div className="mt-2 rounded-xl bg-[#C81E1E]/[0.08] px-3.5 py-2.5 text-[12.5px] font-medium text-[#C81E1E]">
+                                {msg.error}
+                              </div>
+                            ) : null}
+                          </div>
 
                           {msg.citations && msg.citations.length > 0 ? (
-                            <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[#D8DCE3] pt-3">
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
                               <span className="font-mono-term mr-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#7A818E]">
                                 SOURCES
                               </span>
@@ -762,7 +799,7 @@ export function AgentWorkspace() {
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     title={c.url}
-                                    className="font-mono-term inline-flex items-center gap-1 border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] text-[#4A505C] transition-colors hover:border-[#0047FF] hover:text-[#0047FF]"
+                                    className="font-mono-term inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10.5px] text-[#4A505C] ring-1 ring-black/[0.06] transition-all duration-150 hover:text-[#0047FF] hover:ring-[#0047FF]/30"
                                   >
                                     {c.label}
                                     <IconArrowUpRight size={10} />
@@ -770,7 +807,7 @@ export function AgentWorkspace() {
                                 ) : (
                                   <span
                                     key={idx}
-                                    className="font-mono-term border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] text-[#4A505C]"
+                                    className="font-mono-term rounded-full bg-white px-2.5 py-1 text-[10.5px] text-[#4A505C] ring-1 ring-black/[0.06]"
                                   >
                                     {c.label}
                                   </span>
@@ -780,24 +817,49 @@ export function AgentWorkspace() {
                           ) : null}
 
                           {msg.content && !msg.streaming ? (
-                            <div className="mt-3 flex items-center justify-end gap-2 border-t border-[#D8DCE3] pt-2">
+                            <div className="-ml-1.5 flex items-center gap-0.5 pt-0.5">
                               <CopyButton
                                 text={msg.content}
-                                label={locale === "fr" ? "Copier la réponse" : "Copy answer"}
-                                copiedLabel={locale === "fr" ? "Réponse copiée" : "Answer copied"}
-                                className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12]"
+                                title={locale === "fr" ? "Copier la réponse" : "Copy answer"}
+                                copiedTitle={locale === "fr" ? "Réponse copiée" : "Answer copied"}
+                                className="opacity-60 group-hover:opacity-100"
                               />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadTextFile(
+                                    msg.content,
+                                    analysisFileName(activeConv.title).replace(
+                                      /\.txt$/,
+                                      "-reponse.txt",
+                                    ),
+                                  )
+                                }
+                                title={
+                                  locale === "fr"
+                                    ? "Télécharger la réponse en texte"
+                                    : "Download answer as text"
+                                }
+                                aria-label={
+                                  locale === "fr"
+                                    ? "Télécharger la réponse en texte"
+                                    : "Download answer as text"
+                                }
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#5F6673] opacity-60 transition-all duration-150 hover:bg-black/[0.06] hover:text-[#0D0F12] group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF]/50 active:scale-90"
+                              >
+                                <IconExport size={14} />
+                              </button>
+                            </div>
+                          ) : null}
+
+                          {msg.charts && msg.charts.length > 0 ? (
+                            <div className="grid grid-cols-1 gap-3 pt-2 xl:hidden">
+                              {msg.charts.map((chart, ci) => (
+                                <ObsidianChart key={ci} spec={chart} locale={locale} />
+                              ))}
                             </div>
                           ) : null}
                         </div>
-
-                        {msg.charts && msg.charts.length > 0 ? (
-                          <div className="grid grid-cols-1 gap-3 pt-1 xl:hidden">
-                            {msg.charts.map((chart, ci) => (
-                              <ObsidianChart key={ci} spec={chart} locale={locale} />
-                            ))}
-                          </div>
-                        ) : null}
                       </div>
                     )}
                   </div>
@@ -807,10 +869,10 @@ export function AgentWorkspace() {
           </div>
         </div>
 
-        {/* COMMAND COMPOSER — Sharp Terminal Input Bar */}
-        <div className="shrink-0 border-t border-[#D8DCE3] bg-[#F4F5F7] px-5 py-3.5">
+        {/* FLOATING COMMAND COMPOSER */}
+        <div className="shrink-0 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-transparent px-4 pb-4 pt-2 sm:px-6">
           <div className="mx-auto max-w-3xl">
-            <div className="flex items-end border border-[#0D0F12] bg-white">
+            <div className="flex items-end gap-2 rounded-[26px] bg-white p-1.5 pl-4 shadow-[0_8px_30px_rgba(13,15,18,0.08)] ring-1 ring-black/[0.08] transition-all duration-200 focus-within:ring-2 focus-within:ring-[#0047FF]/35 focus-within:shadow-[0_10px_36px_rgba(0,71,255,0.10)]">
               <textarea
                 ref={inputRef}
                 value={input}
@@ -822,14 +884,15 @@ export function AgentWorkspace() {
                     ? "Posez une question économique, demandez une comparaison ou un graphique..."
                     : "Ask an economic question, request a comparison or chart..."
                 }
-                className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-hidden bg-transparent px-3.5 py-2.5 text-[14px] leading-[1.5] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none"
+                className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-hidden bg-transparent py-2.5 text-[14px] leading-[1.5] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none"
               />
               {isStreaming ? (
                 <button
                   type="button"
                   onClick={() => abortRef.current?.abort()}
                   title={locale === "fr" ? "Arrêter" : "Stop"}
-                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center border-l border-[#0D0F12] bg-[#C81E1E] text-white transition-colors hover:bg-[#a61818]"
+                  aria-label={locale === "fr" ? "Arrêter la génération" : "Stop generation"}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#C81E1E] text-white shadow-sm transition-all duration-150 hover:bg-[#a61818] active:scale-95"
                 >
                   <IconStop />
                 </button>
@@ -839,22 +902,22 @@ export function AgentWorkspace() {
                   onClick={() => sendMessage()}
                   disabled={!input.trim()}
                   title={locale === "fr" ? "Envoyer" : "Send"}
-                  className="btn-primary flex h-[44px] shrink-0 items-center justify-center gap-1.5 px-4 text-[12px] font-bold uppercase tracking-wider"
+                  aria-label={locale === "fr" ? "Envoyer le message" : "Send message"}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white shadow-sm shadow-[#0047FF]/30 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/30 active:scale-95 disabled:cursor-not-allowed disabled:bg-[#C9CED6] disabled:shadow-none"
                 >
-                  <span className="font-mono-term hidden sm:inline">
-                    {locale === "fr" ? "ENVOYER" : "SEND"}
-                  </span>
                   <IconSend />
                 </button>
               )}
             </div>
-            <div className="font-mono-term mt-2 flex items-center justify-between text-[10px] uppercase tracking-[0.04em] text-[#7A818E]">
+            <div className="font-mono-term mt-2 flex items-center justify-between px-2 text-[10px] uppercase tracking-[0.04em] text-[#7A818E]">
               <span>
                 {locale === "fr"
-                  ? "OBSERVÉ · IMPUTÉ · PROJETÉ — SQLGLOT LECTURE SEULE"
-                  : "OBSERVED · IMPUTED · PROJECTED — READ-ONLY SQLGLOT"}
+                  ? "OBSERVÉ · IMPUTÉ · PROJETÉ — SQL LECTURE SEULE"
+                  : "OBSERVED · IMPUTED · PROJECTED — READ-ONLY SQL"}
               </span>
-              <span>{locale === "fr" ? "ENTRÉE POUR ENVOYER" : "ENTER TO SEND"}</span>
+              <span className="hidden sm:inline">
+                {locale === "fr" ? "ENTRÉE POUR ENVOYER" : "ENTER TO SEND"}
+              </span>
             </div>
           </div>
         </div>
@@ -862,16 +925,16 @@ export function AgentWorkspace() {
 
       {/* RIGHT ANALYTICS STUDIO */}
       {studioOpen ? (
-        <aside className="hidden w-[420px] shrink-0 flex-col border-l border-[#D8DCE3] bg-[#F4F5F7] xl:flex">
-          <div className="flex h-16 shrink-0 items-center border-b border-[#D8DCE3] bg-white px-4">
-            <div className="flex w-full border border-[#D8DCE3]">
+        <aside className="hidden w-[420px] shrink-0 flex-col border-l border-black/[0.06] bg-[#F7F8FA] xl:flex">
+          <div className="flex h-16 shrink-0 items-center px-4">
+            <div className="flex w-full rounded-full bg-white p-1 shadow-sm ring-1 ring-black/[0.05]">
               <button
                 type="button"
                 onClick={() => setStudioTab("charts")}
-                className={`font-mono-term flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-[10.5px] font-bold uppercase tracking-wider transition-colors ${
+                className={`font-mono-term flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider transition-all duration-150 ${
                   studioTab === "charts"
-                    ? "bg-[#0D0F12] text-white"
-                    : "bg-white text-[#4A505C] hover:bg-[#F4F5F7]"
+                    ? "bg-[#0D0F12] text-white shadow-sm"
+                    : "text-[#4A505C] hover:bg-[#F4F5F7] hover:text-[#0D0F12]"
                 }`}
               >
                 <IconSparkGraph />
@@ -881,10 +944,10 @@ export function AgentWorkspace() {
               <button
                 type="button"
                 onClick={() => setStudioTab("sources")}
-                className={`font-mono-term flex flex-1 items-center justify-center gap-1.5 border-l border-[#D8DCE3] px-3 py-2 text-[10.5px] font-bold uppercase tracking-wider transition-colors ${
+                className={`font-mono-term flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider transition-all duration-150 ${
                   studioTab === "sources"
-                    ? "bg-[#0D0F12] text-white"
-                    : "bg-white text-[#4A505C] hover:bg-[#F4F5F7]"
+                    ? "bg-[#0D0F12] text-white shadow-sm"
+                    : "text-[#4A505C] hover:bg-[#F4F5F7] hover:text-[#0D0F12]"
                 }`}
               >
                 <IconLayers />
@@ -894,16 +957,16 @@ export function AgentWorkspace() {
             </div>
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
             {studioTab === "charts" ? (
               allCharts.length > 0 ? (
                 allCharts.map((chart, idx) => (
                   <ObsidianChart key={`${chart.title}-${idx}`} spec={chart} locale={locale} />
                 ))
               ) : (
-                <div className="flex h-64 flex-col items-center justify-center border border-[#D8DCE3] bg-white px-6 text-center">
-                  <div className="mb-3 flex h-10 w-10 items-center justify-center border border-[#0047FF]/30 bg-[#0047FF14] text-[#0047FF]">
-                    <IconSparkGraph size={18} />
+                <div className="flex h-64 flex-col items-center justify-center rounded-2xl bg-white/70 px-6 text-center ring-1 ring-black/[0.05]">
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0047FF]/10 text-[#0047FF]">
+                    <IconSparkGraph size={19} />
                   </div>
                   <div className="text-[13px] font-bold text-[#0D0F12]">
                     {locale === "fr" ? "Aucune visualisation active" : "No active charts"}
@@ -916,10 +979,15 @@ export function AgentWorkspace() {
                 </div>
               )
             ) : allCitations.length > 0 ? (
-              <div className="divide-y divide-[#D8DCE3] border border-[#D8DCE3] bg-white">
+              <div className="space-y-2">
                 {allCitations.map((c, idx) => (
-                  <div key={idx} className="flex items-start gap-2.5 p-3 text-[12px]">
-                    <IconShield className="mt-0.5 shrink-0 text-[#00875A]" />
+                  <div
+                    key={idx}
+                    className="flex items-start gap-2.5 rounded-2xl bg-white p-3.5 text-[12px] shadow-sm ring-1 ring-black/[0.05] transition-shadow hover:shadow-md"
+                  >
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#00875A]/10 text-[#00875A]">
+                      <IconShield size={13} />
+                    </span>
                     <div className="min-w-0">
                       {c.url ? (
                         <a
@@ -941,7 +1009,7 @@ export function AgentWorkspace() {
                         </div>
                       ) : null}
                       {c.kind ? (
-                        <div className="font-mono-term mt-0.5 text-[10px] uppercase tracking-wider text-[#7A818E]">
+                        <div className="font-mono-term mt-1 inline-block rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[9.5px] uppercase tracking-wider text-[#7A818E]">
                           {c.kind}
                         </div>
                       ) : null}
@@ -950,7 +1018,7 @@ export function AgentWorkspace() {
                 ))}
               </div>
             ) : (
-              <div className="flex h-48 items-center justify-center border border-[#D8DCE3] bg-white px-6 text-center text-[12px] text-[#4A505C]">
+              <div className="flex h-48 items-center justify-center rounded-2xl bg-white/70 px-6 text-center text-[12px] leading-[1.55] text-[#4A505C] ring-1 ring-black/[0.05]">
                 {locale === "fr"
                   ? "Les citations et métadonnées de qualité apparaîtront après la première réponse."
                   : "Citations and quality metadata will appear after the first answer."}

@@ -331,7 +331,15 @@ def test_tool_errors_expose_candidates_on_ambiguity(warehouse):
     }
 
 
-def test_all_eighteen_tools_still_run_with_existing_inputs(warehouse, tmp_path, monkeypatch):
+def test_all_agent_tools_still_run_with_existing_inputs(warehouse, tmp_path, monkeypatch):
+    from api import reference_search
+
+    monkeypatch.setattr(
+        reference_search,
+        "_http_get_json",
+        lambda url, timeout: {"query": {"pages": {}}},
+    )
+    reference_search.clear_reference_cache()
     export_dir = tmp_path / "export"
     export_dir.mkdir()
     (export_dir / "quality_report.json").write_text(
@@ -367,6 +375,7 @@ def test_all_eighteen_tools_still_run_with_existing_inputs(warehouse, tmp_path, 
         "get_country_intelligence": {"country": "CIV"},
         "make_chart": {"kind": "line", "indicator": "gdp", "countries": ["CIV", "KEN"]},
         "search_documentation": {"query": "comment sont calculées les projections", "top_k": 2},
+        "search_reference": {"query": "CEDEAO", "language": "fr", "top_k": 1},
         "run_sql": {"sql": "SELECT COUNT(*) AS n FROM dim_country", "max_rows": 5},
     }
     assert set(canonical) == {schema["function"]["name"] for schema in agent_tools.TOOL_SCHEMAS}

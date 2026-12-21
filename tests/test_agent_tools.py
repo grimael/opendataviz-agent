@@ -198,8 +198,9 @@ def test_make_chart_is_exposed_to_the_llm():
     names = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
     assert "make_chart" in names
     assert "search_documentation" in names
+    assert "search_reference" in names
     assert "run_sql" in names
-    assert len(names) == 18
+    assert len(names) == 19
 
 
 # --- Evaluation scenarios -------------------------------------------------

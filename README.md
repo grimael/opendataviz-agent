@@ -305,14 +305,14 @@ Voir [SECURITY.md](SECURITY.md) et [docs/audit/PHASE9_SECURITY_PERF_OPS.md](docs
 
 ## Copilote
 
-L'agent expose **18 outils** au modèle, répartis en quatre familles :
+L'agent expose **19 outils** au modèle, répartis en quatre familles :
 
 | Famille | Outils |
 |---|---|
 | Exploration | `list_indicators`, `list_countries`, `get_country_profile`, `get_indicator_timeseries`, `get_indicator_ranking`, `compare_countries`, `get_projections` |
 | Analyse | `get_indicator_growth`, `get_regional_aggregate`, `get_correlation`, `get_outliers`, `get_top_movers`, `get_coverage`, `get_country_intelligence`, `get_data_quality` |
 | Production | `make_chart` (12 types validés : line, area, bar verticale/horizontale, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, kpi, table ; `auto` pour recommandation ; `base_chart` + `modification` pour muter une spec) |
-| Connaissance | `search_documentation` (BM25 sur la documentation), `run_sql` (SELECT/WITH en lecture seule) |
+| Connaissance | `search_documentation` (BM25 sur la documentation), `search_reference` (contexte encyclopédique externe Wikipédia FR/EN, sans clé, cache TTL/LRU, timeout court), `run_sql` (SELECT/WITH en lecture seule) |
 
 Garde-fous :
 
@@ -326,8 +326,14 @@ Garde-fous :
   max en éviction LRU, 16 messages max par session, contenus tronqués),
   enregistrées uniquement après un tour réussi. Mono-instance par défaut ; une
   architecture multi-instances nécessitera un stockage partagé (Redis).
-  `conversation_id` est fourni par le client (motif `[A-Za-z0-9_-]{1,64}`) et
-  simplement réémis dans la réponse lorsqu'il est présent.
+  La clé est le couple `(session_token, conversation_id)` : le jeton opaque
+  optionnel `session_token` (corps de requête, motif `[A-Za-z0-9_-]{8,64}`,
+  aussi transmis en en-tête `X-Session-Token`) isole la mémoire entre sessions
+  navigateur, même si un `conversation_id` est réutilisé ou deviné ; sans jeton,
+  le scope vide conserve la compatibilité. L'en-tête sert aussi de clé de quota
+  par session (le quota global par IP reste appliqué). `conversation_id` est
+  fourni par le client (motif `[A-Za-z0-9_-]{1,64}`) et simplement réémis dans
+  la réponse lorsqu'il est présent.
 - **Ambiguïté** : une mention ambiguë (ex. « Congo », « CO2 ») déclenche une
   demande de clarification déterministe via la couche sémantique, sans appel
   LLM.
@@ -337,7 +343,15 @@ Garde-fous :
 - **Validation des chiffres** : les nombres de la réponse sont comparés aux
   résultats d'outils ; en cas d'écart, une tentative de correction structurée
   (JSON schema) est demandée, sinon la réponse est remplacée par un message
-  prudent sans chiffre non vérifié (`warnings`).
+  prudent sans chiffre non vérifié (`warnings`). Les réponses s'appuient sur
+  l'entrepôt OpenDataViz pour les indicateurs et peuvent mobiliser
+  `search_reference` pour les questions générales hors entrepôt (concepts,
+  institutions, histoire) ; le prompt impose de distinguer les deux et de citer
+  la source externe (titre + URL), sans jamais présenter un chiffre non vérifié.
+  Les sources externes sont exposées en citations dynamiques
+  `web::<label>::<url>` (kind `web`). En cas d'échec réseau, l'outil renvoie
+  `reference_unavailable` et l'agent indique honnêtement qu'il ne peut pas
+  vérifier le point.
 - **Visualization Engine** (`visualization/`) : 12 types de graphiques
   (`line`, `area`, `bar`, `stacked_bar`, `scatter`, `bubble`, `heatmap`,
   `treemap`, `radar`, `choropleth`, `kpi`, `table`) décrits par une spec JSON
@@ -380,56 +394,58 @@ il s'agit du moteur déterministe, utilisable hors ligne.
 
 ## Frontend
 
-Le frontend est une application **indépendante** dans `frontend/` (React 19 +
-TypeScript strict + Vite 8, ECharts 6). Il vit dans ce dépôt sans modifier ni
-partager de code avec le dashboard `opendataviz-pipeline` ; seule l'API est
-appelée (`/health`, `/agent/chat` en streaming SSE).
+Le frontend est une application **indépendante** dans `frontend/` (Next.js 15
+App Router + React 19 + TypeScript strict + ECharts 6). Il vit dans ce dépôt
+sans modifier ni partager de code avec le dashboard `opendataviz-pipeline` ;
+seule l'API est appelée (`/health`, `/agent/chat/stream` en SSE).
 
 - **Parcours** : question → streaming SSE progressif (réponse, outils,
-  graphiques, cœur de flux), réponse markdown sûre, citations sources, état
-  d'erreur avec `request_id` et bouton Réessayer, 429 avec compte à rebours
-  `Retry-After`, bouton Arrêter, historique local des conversations (30 max,
-  80 messages max), épingles de graphiques (30 max), réglages langue FR/EN et
-  thème clair/sombre persistés en `localStorage`.
+  graphiques), réponse markdown sûre, citations sources cliquables (y compris
+  les sources externes `web`), état d'erreur, bouton Arrêter, Studio latéral
+  (graphiques et sources), bascule FR/EN.
+- **Mémoire isolée par session** : l'historique des conversations est stocké
+  en `sessionStorage` (plus en `localStorage`) et purgé à la fermeture de
+  l'onglet/navigateur ; l'ancienne clé locale `odv-agent-terminal-v2` est
+  supprimée au démarrage. Un jeton aléatoire par session (`sess_…`, généré via
+  `crypto`) est envoyé dans le corps (`session_token`) et l'en-tête
+  `X-Session-Token` ; le serveur scope sa mémoire par ce jeton et applique le
+  quota par session. Un nouvel onglet/navigateur ne voit donc pas le travail
+  précédent, même avec un `conversation_id` identique.
+- **Copie et téléchargement** : bouton copier sur chaque message utilisateur,
+  chaque réponse de l'agent et sur l'analyse complète (avec sources) ; export
+  de l'analyse en `.txt`. Presse-papiers avec repli `execCommand` et retour
+  visuel « Copié ». Les graphiques s'exportent en **CSV, PNG et SVG** (les
+  types `kpi` et `table`, rendus en composants React, n'exportent qu'en CSV) ;
+  le PNG/SVG est rendu hors écran depuis la spec validée avec titre et fond
+  blanc.
+- **Zone d'écriture dynamique** : la zone de saisie s'agrandit automatiquement
+  avec le texte (jusqu'à 144 px, puis défilement interne) et revient à sa
+  taille initiale après envoi.
 - **Visualisation** : rendu des 12 types de la spec validée v1 (`line`, `area`,
   `bar` verticale/horizontale, `stacked_bar`, `scatter`, `bubble`, `heatmap`,
   `treemap`, `radar`, `choropleth`, `kpi`, `table`) à partir du seul JSON
-  validé, sans évaluer de code. `kpi` et `table` sont des composants React,
-  `choropleth` utilise ECharts + GeoJSON Afrique embarqué (50 entités ; les
-  pays sans géométrie sont listés à côté). Thèmes clair/sombre alignés sur les
-  palettes serveur, zoom sur les séries longues, plein écran (dialogue modal,
-  focus piégé puis restitué, `Échap`), badges de statut des données
+  validé, sans évaluer de code. `choropleth` utilise ECharts + GeoJSON Afrique
+  embarqué. Plein écran, badges de statut des données
   (observé/imputé/projeté, axe tronqué assumé, séries incomplètes).
-- **Exports** : PNG, SVG et CSV générés côté client depuis la spec ; CSV avec
-  BOM UTF-8 et neutralisation des formules tableur (cellules texte), miroir de
-  `visualization/export.py`. Les types `kpi` et `table` n'exportent qu'en CSV
-  (pas de PNG/SVG).
-- **Design system** : tokens CSS maison (`src/styles/tokens.css`) — couleurs,
-  typographie, espacements, rayons, ombres, thèmes clair/sombre à contraste
-  WCAG 2.2 AA ; focus visible, lien d'évitement, `aria-*`, dialogues
-  accessibles, respect de `prefers-reduced-motion`, mise en page responsive
-  (panneau latéral en tiroir sous 900 px).
-- **Configuration** : uniquement des variables de build publiques
-  (`VITE_API_BASE_URL`, vide = même origine via proxy inverse ou proxy Vite de
-  développement). Aucune clé LLM n'est jamais présente dans le bundle ; le
-  client n'envoie pas de langue au backend (détection automatique de la
-  question).
+- **Configuration** : seule la variable de build publique
+  `NEXT_PUBLIC_API_BASE_URL` est utilisée (défaut local
+  `http://127.0.0.1:8000`). Aucune clé LLM n'est jamais présente dans le
+  bundle.
 
 ```bash
 cd frontend
 npm ci
-npm run dev          # http://localhost:5173, proxy /agent, /health, /v1… vers 127.0.0.1:8000
+npm run dev          # http://127.0.0.1:5173
 npm run typecheck    # TypeScript strict
-npm run build        # tsc --noEmit && vite build -> frontend/dist
-npm run preview      # sert le build sur http://localhost:4173
-npm test             # Vitest + Testing Library + axe-core (jsdom)
-npm run test:e2e     # Playwright (build de production, API simulée par interception)
+npm run build        # build Next.js de production
+npm run start        # sert le build Next.js (serveur Node)
 ```
 
-L'image Docker statique (`frontend/Dockerfile` + `frontend/nginx.conf`) sert
-le build sur le port 8080 avec repli SPA, en-têtes de sécurité et CSP
-(`script-src 'self'`, sans `unsafe-eval`). `ALLOWED_ORIGINS` côté API accepte
-déjà `http://localhost:5173` et `http://127.0.0.1:5173` en développement.
+Le déploiement Render actuel utilise `frontend/Dockerfile` (image Next.js,
+`next start`) ; une migration vers un site statique Render est décrite dans
+[DEPLOY.md](DEPLOY.md). La validation frontend de cette version s'appuie sur
+`npm run typecheck` et `npm run build` (les dépendances Vitest/Playwright des
+anciens tests ne sont pas installées dans le `package.json` Next actuel).
 
 ---
 
@@ -449,7 +465,7 @@ déjà `http://localhost:5173` et `http://127.0.0.1:5173` en développement.
 | `SQL_TIMEOUT_SECONDS` | `5` | Timeout d'exécution de `run_sql` |
 | `SQL_MEMORY_LIMIT` | `256MB` | Plafond mémoire DuckDB appliqué par `run_sql` |
 | `SQL_THREADS` | `2` | Plafond de threads DuckDB appliqué par `run_sql` |
-| `ALLOWED_ORIGINS` | `https://opendataviz.onrender.com` + `localhost:4321` + `localhost:5173` | Liste CORS explicite (origine morte retirée) |
+| `ALLOWED_ORIGINS` | `https://opendataviz-agent-web.onrender.com` + `localhost:4321` + `localhost:5173` | Liste CORS explicite (origine morte retirée) |
 | `API_KEYS` | — | Clés acceptées, séparées par des virgules ; scopes optionnels `<clé>:read+export` (sans scope = tous) |
 | `REQUIRE_API_KEY` | `0` | Exige une clé sur toutes les routes |
 | `ALLOWED_HOSTS` | vide | Liste blanche d'hôtes (`TrustedHostMiddleware`) ; à renseigner en production |
@@ -482,11 +498,10 @@ déjà `http://localhost:5173` et `http://127.0.0.1:5173` en développement.
 | `WB_END_YEAR` | année courante − 1 | Fin de la fenêtre World Bank |
 | `RATE_LIMIT_DEFAULT` | `120/minute` | Quota global |
 | `TRUST_PROXY_HEADERS` | `1` | Derrière un proxy TLS (Render) |
-| `VITE_API_BASE_URL` | vide | *Frontend (build)* : URL de base de l'API ; vide = même origine |
-| `VITE_DEV_PROXY_TARGET` | `http://127.0.0.1:8000` | *Frontend (dev)* : cible du proxy Vite |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://127.0.0.1:8000` (local) / URL API Render (prod) | *Frontend (build)* : URL de base de l'API, sans clé |
 
 Voir [.env.example](.env.example) et [frontend/.env.example](frontend/.env.example)
-pour la liste complète. Aucune clé LLM ne doit être exposée via `VITE_*`.
+pour la liste complète. Aucune clé LLM ne doit être exposée via des variables `NEXT_PUBLIC_*`.
 
 ---
 
@@ -503,9 +518,11 @@ snapshots versionnés (manifeste, checksums, panne simulée, bascule atomique,
 rollback, refus des snapshots corrompus/incomplets, rétention, exposition
 `/health` et `/v1/meta`, invalidation du cache par version), l'API, la
 sécurité, le RAG, le garde-fou SQL, les outils de l'agent, le service
-conversationnel (`agent/`, langue FR/EN, mémoire bornée, validation des
-chiffres, clarification, streaming SSE) et le Visualization Engine
-(`visualization/`, 12 specs, validations, palettes, exports, mutations).
+conversationnel (`agent/`, langue FR/EN, mémoire bornée et isolée par jeton de
+session, validation des chiffres, clarification, streaming SSE, références
+externes Wikipédia avec transport mocké et citations `web`), l'accès concurrent
+à la mémoire et le Visualization Engine (`visualization/`, 12 specs,
+validations, palettes, exports, mutations).
 
 Phase 9 (`tests/test_phase9.py`, `tests/test_docs_sync.py`) : scopes de clés,
 journal d'audit, budget tokens, cache par version de snapshot et invalidation,
@@ -514,24 +531,34 @@ pagination, alignement documentation ↔ code. Script de charge local :
 `python scripts/loadtest.py` (seuils en tête de script, rapport dans
 `docs/audit/PHASE9_LOADTEST.md`).
 
-Frontend (dans `frontend/`) : `npm test` (Vitest + Testing Library +
-axe-core : client SSE et erreurs, options ECharts des 12 types, exports CSV,
-stockage local borné, parcours complet de l'application) et `npm run test:e2e`
-(Playwright sur le build de production, API interceptée : parcours FR complet
-question → SSE → réponse + graphiques → plein écran → exports CSV/PNG/SVG →
-réglages, rendu réel des types de graphiques en clair/sombre, 429/erreurs/
-flux interrompu, mobile sans débordement + axe WCAG 2.2 AA).
+Frontend (dans `frontend/`) : `npm run typecheck` et `npm run build` valident
+l'application Next.js (cartes ECharts, exports CSV/PNG/SVG, sessionStorage et
+jeton de session, copie des messages, zone de saisie auto-extensible). Les
+anciens tests Vitest/Playwright sont conservés dans `frontend/tests/` mais leurs
+dépendances ne sont plus installées dans le `package.json` actuel.
 
 ---
 
 ## Déploiement
 
-L'API se déploie en service web Docker (`api/Dockerfile`) : l'entrepôt, le
-snapshot publié (manifeste + DuckDB + six JSON) et le pointeur `current.json`
-sont construits dans l'image. Le frontend se déploie séparément comme
-conteneur statique nginx (`frontend/Dockerfile`, port 8080). Le workflow
+L'API se déploie en service web Docker (`api/Dockerfile`) sur Render Free :
+l'entrepôt, le snapshot publié (manifeste + DuckDB + six JSON) et le pointeur
+`current.json` sont construits dans l'image. Le frontend se déploie séparément
+comme second service web Docker (`frontend/Dockerfile`, Next.js). Le workflow
 `Daily ETL Pipeline` tourne chaque jour à 6 h UTC, met à jour l'image, puis
-pousse les JSON vers le dépôt du dashboard. Détails : [DEPLOY.md](DEPLOY.md).
+pousse les JSON vers le dépôt du dashboard.
+
+**Maintien éveillé Render** : un service web Free s'endort après ~15 min sans
+trafic et le quota de **750 h d'instance/mois par workspace est partagé** entre
+tous les services web Free (deux services 24/7 ≈ 1460 h épuiseraient le quota
+et suspendraient les services). Le workflow `.github/workflows/keep-alive.yml`
+pinge donc uniquement l'API (`/health/live`) toutes les 5 minutes (≈ 730 h/mois,
+marge incluse), avec 3 tentatives et `workflow_dispatch` manuel. Le frontend
+reste ainsi éveillé à la demande, ou peut être migré en site statique Render
+(gratuit, sans spin-down et hors quota d'heures) selon [DEPLOY.md](DEPLOY.md).
+Les workflows planifiés GitHub peuvent être désactivés après 60 jours sans
+activité du dépôt : prévoir un cron externe (UptimeRobot, cron-job.org) en
+secours. Détails : [DEPLOY.md](DEPLOY.md).
 
 ---
 

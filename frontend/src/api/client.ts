@@ -159,13 +159,19 @@ export function createSseParser(
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
+function chatHeaders(request: ChatRequest, accept: string): Record<string, string> {
+  const headers: Record<string, string> = { ...jsonHeaders, Accept: accept };
+  if (request.session_token) headers["X-Session-Token"] = request.session_token;
+  return headers;
+}
+
 export async function postChat(
   request: ChatRequest,
   signal?: AbortSignal,
 ): Promise<ChatResponse> {
   const response = await fetch(`${apiBaseUrl()}/agent/chat`, {
     method: "POST",
-    headers: { ...jsonHeaders, Accept: "application/json" },
+    headers: chatHeaders(request, "application/json"),
     body: JSON.stringify(request),
     signal,
   });
@@ -180,7 +186,7 @@ export async function streamChat(
 ): Promise<void> {
   const response = await fetch(`${apiBaseUrl()}/agent/chat/stream`, {
     method: "POST",
-    headers: { ...jsonHeaders, Accept: "text/event-stream" },
+    headers: chatHeaders(request, "text/event-stream"),
     body: JSON.stringify(request),
     signal,
   });

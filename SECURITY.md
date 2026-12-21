@@ -26,7 +26,7 @@ turn a public API into a cost or availability incident.
 | `GET /health/live`, `/health/ready` | 120/min | public | — | Platform liveness/readiness probes |
 | `GET /metrics` | 120/min | `METRICS_TOKEN` | — | Prometheus text format (`METRICS_ENABLED=0` disables) |
 | `POST /v1/copilot/ask` | 20/min | `agent` | — | Deterministic graph, no LLM spend, audited |
-| `POST /agent/chat`, `/agent/chat/stream` | 6/min · 40/h | `agent` | ✅ browser origin or API key | Daily token budget, body ≤ 64 KiB, audited |
+| `POST /agent/chat`, `/agent/chat/stream` | 6/min · 40/h per session token (fallback IP) | `agent` | ✅ browser origin or API key | Daily token budget, body ≤ 64 KiB, audited, memory scoped by `(session_token, conversation_id)` |
 | `GET /export/{indicator}` | 20/min | `export` | — | CSV/XLSX/DTA/SAV/Parquet, audited |
 | `GET /export/bundle` | 6/min · 40/h | `export` | — | ≤ 96 indicators, ≤ 64 KiB body, audited |
 
@@ -119,6 +119,32 @@ otherwise a client can spoof its IP. Use `RATE_LIMIT_STORAGE_URI=redis://...`
 as soon as you run more than one worker or instance; the default `memory://`
 counters are per-process.
 
+## Session isolation and external references
+
+- **Server memory scope**: `SessionStore` keys conversations by
+  `(session_token, conversation_id)`. The optional token is validated against
+  `[A-Za-z0-9_-]{8,64}` (body field `session_token` or `X-Session-Token`
+  header), generated client-side per tab with the Web Crypto API, and is not an
+  authentication credential. It prevents one browser session from reading
+  another's history even when a `conversation_id` is reused; the unknown-scope
+  fallback (`scope=""`) remains for API compatibility. Sessions stay bounded
+  (TTL, LRU, message cap) and thread-safe; the frontend stores its history in
+  `sessionStorage` and removes the former `localStorage` key on startup.
+- **Per-session agent quota**: `/agent/chat` and `/agent/chat/stream` use a
+  well-formed `X-Session-Token` as the rate-limit key (`6/min · 40/h` per
+  session), so concurrent users behind one IP/NAT do not starve each other; the
+  global per-IP quota still caps abuse, and junk tokens cannot mint fresh
+  buckets beyond the fallback IP key.
+- **External reference lookup** (`api/reference_search.py`,
+  `search_reference` tool): key-less MediaWiki API on the fixed hosts
+  `fr.wikipedia.org` / `en.wikipedia.org` (no user-controlled host, SSRF-safe
+  URL construction), short timeout (6 s), response size cap, bounded query and
+  extract lengths, in-process TTL/LRU cache (128 entries, 1 h), and graceful
+  `reference_unavailable` error. Results are wrapped in the same
+  `__untrusted_data__` envelope as all other tool output; the prompt forbids
+  presenting them as warehouse data and requires citing the returned title and
+  URL (`web::<label>::<url>` citations).
+
 ## Transport and headers
 
 **API** (`api/main.py`): `nosniff`, `X-Frame-Options: DENY`,
@@ -131,13 +157,16 @@ uses headers, not cookies). Set `ALLOWED_HOSTS` in production: `TrustedHostMiddl
 enforces it when non-empty, and a warning is logged if it is empty with
 `RENDER` set or `ENV=production`.
 
-**Frontend** (`frontend/nginx.conf`): static nginx container (port 8080) with
-CSP (`default-src 'self'`, `script-src 'self'`, no `unsafe-eval`,
-`frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`,
-`form-action 'self'`, `img-src 'self' data: blob:`, `connect-src 'self' https:`),
-`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`,
-`Permissions-Policy`, `Cross-Origin-Opener-Policy`,
-`Cross-Origin-Resource-Policy`.
+**Frontend** (`frontend/Dockerfile`): Next.js server (`next start`) running as
+an unprivileged `app` user with production build, no LLM key in the bundle,
+and session-scoped history in `sessionStorage` plus a random session token.
+The legacy static nginx files (`frontend/nginx.conf`) remain only as an
+alternative static deployment with CSP (`default-src 'self'`,
+`script-src 'self'`, no `unsafe-eval`, `frame-ancestors 'none'`,
+`object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
+`img-src 'self' data: blob:`, `connect-src 'self' https:`), `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`,
+`Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`.
 
 ## Container and CI
 

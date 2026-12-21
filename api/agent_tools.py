@@ -40,6 +40,7 @@ from analytics import (
 from .intelligence import compute_country_intelligence
 from .knowledge import search_documentation
 from .observability import metrics
+from .reference_search import search_reference
 from .sql_guard import SQLAttemptBudget, run_readonly_sql
 
 from visualization import (
@@ -1258,6 +1259,16 @@ def search_documentation_tool(
 ) -> dict:
     """Retrieve methodology passages from the project documentation."""
     return search_documentation(query, top_k=top_k)
+
+
+def search_reference_tool(
+    conn: duckdb.DuckDBPyConnection,  # unused: keeps the dispatch signature uniform
+    query: str,
+    language: str | None = None,
+    top_k: int = 3,
+) -> dict:
+    """Retrieve attributed encyclopedic context for general-knowledge questions."""
+    return search_reference(query, language=language, top_k=top_k)
 
 
 def run_sql_tool(
@@ -2503,6 +2514,33 @@ TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "search_reference",
+            "description": (
+                "Recherche un contexte encyclopédique externe (Wikipédia FR/EN, sans clé) "
+                "pour une question générale hors entrepôt : définitions économiques, "
+                "institutions (UA, CEDEAO, BAD...), accords, histoire, géographie, "
+                "actualité de fond, concepts. Renvoie des extraits courts avec titre et "
+                "URL à citer. À ne PAS utiliser pour les chiffres d'indicateurs du "
+                "catalogue (utilise les outils de données)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Sujet ou question à rechercher"},
+                    "language": {
+                        "type": "string",
+                        "enum": ["fr", "en"],
+                        "description": "Langue de recherche (celle de la réponse)",
+                    },
+                    "top_k": {"type": "integer", "description": "Nombre de résultats (1 à 5), défaut 3"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "make_chart",
             "description": (
                 "Génère un graphique interactif validé puis affiché dans la conversation, "
@@ -2619,6 +2657,7 @@ _DISPATCH = {
     "get_country_intelligence": get_country_intelligence_tool,
     "make_chart": make_chart,
     "search_documentation": search_documentation_tool,
+    "search_reference": search_reference_tool,
     "run_sql": run_sql_tool,
 }
 

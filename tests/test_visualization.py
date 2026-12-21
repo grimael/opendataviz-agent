@@ -706,7 +706,8 @@ def test_make_chart_conversational_mutations(conn):
 
 def test_agent_tool_schema_exposes_extended_chart_options():
     names = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
-    assert len(names) == 18
+    assert len(names) == 19
+    assert "search_reference" in names
     chart_schema = next(
         schema["function"] for schema in TOOL_SCHEMAS if schema["function"]["name"] == "make_chart"
     )

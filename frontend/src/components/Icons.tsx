@@ -150,3 +150,20 @@ export function IconPanel({ className = "", size = 14 }: IconProps) {
     </svg>
   );
 }
+
+export function IconCopy({ className = "", size = 13 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+      <rect x="5" y="5" width="8.5" height="8.5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M3 10.5H2.5V2.5H10.5V3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function IconCheck({ className = "", size = 13 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+      <path d="M2.5 8.5L6.3 12L13.5 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+    </svg>
+  );
+}

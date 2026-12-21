@@ -150,6 +150,7 @@ app.add_middleware(
         "Content-Type",
         "X-API-Key",
         "X-Request-ID",
+        "X-Session-Token",
     ],
     expose_headers=[
         "Retry-After",

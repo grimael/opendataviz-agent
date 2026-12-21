@@ -129,6 +129,8 @@ export interface ChatRequest {
   message: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   conversation_id?: string;
+  /** Opaque per-browser-session token isolating server-side memory. */
+  session_token?: string;
 }
 
 export interface ChatResponse {

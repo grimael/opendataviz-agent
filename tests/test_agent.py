@@ -222,12 +222,14 @@ def agent_request(
     conversation_id: str | None = None,
     language: str | None = None,
     request_id: str = "req-agent-test",
+    memory_scope: str | None = None,
 ) -> AgentRequest:
     return AgentRequest(
         message=message,
         history=tuple(AgentMessage(role=role, content=content) for role, content in history),  # type: ignore[arg-type]
         conversation_id=conversation_id,
         language=language,
+        memory_scope=memory_scope,
         request_id=request_id,
     )
 
@@ -1323,3 +1325,189 @@ def test_heartbeat_seconds_reads_environment(monkeypatch):
     assert agent_route._heartbeat_seconds() == 0.0
     monkeypatch.setenv("AGENT_SSE_HEARTBEAT_SECONDS", "not-a-number")
     assert agent_route._heartbeat_seconds() == agent_route.SSE_HEARTBEAT_SECONDS
+
+# ---------------------------------------------------------------------------
+# Session isolation, concurrent users, external reference tool
+# ---------------------------------------------------------------------------
+
+
+def test_session_store_scopes_isolate_same_conversation_id_across_sessions():
+    store = SessionStore()
+    store.record_turn("conv-shared", "Question A", "Réponse A", scope="session-a")
+
+    assert store.get("conv-shared", scope="session-a") is not None
+    # Another browser session reusing the same conversation id sees nothing.
+    assert store.get("conv-shared", scope="session-b") is None
+    assert store.get("conv-shared") is None
+    assert len(store) == 1
+
+    store.record_turn("conv-shared", "Question B", "Réponse B", scope="session-b")
+    a = store.get("conv-shared", scope="session-a")
+    b = store.get("conv-shared", scope="session-b")
+    assert [m.content for m in a or []] == ["Question A", "Réponse A"]
+    assert [m.content for m in b or []] == ["Question B", "Réponse B"]
+    assert len(store) == 2
+
+
+def test_agent_memory_does_not_leak_between_session_tokens(conn):
+    store = SessionStore()
+    provider = FakeProvider(
+        completes=[
+            make_completion("Réponse confidentielle de la session A."),
+            make_completion("Réponse de la session B."),
+        ]
+    )
+    run_agent(
+        provider,
+        conn,
+        agent_request(
+            "Question privée A",
+            conversation_id="conv-same",
+            memory_scope="sess_aaaaaaaaaaaaaaaa",
+        ),
+        session_store=store,
+    )
+    # Session B sends the same conversation id (e.g. copied URL or old tab):
+    # the server must not replay session A's memory.
+    run_agent(
+        provider,
+        conn,
+        agent_request(
+            "Question B",
+            conversation_id="conv-same",
+            memory_scope="sess_bbbbbbbbbbbbbbbb",
+        ),
+        session_store=store,
+    )
+    second_prompt = provider.calls[1]
+    joined = "\n".join(message.content for message in second_prompt[1:])
+    assert "Question privée A" not in joined
+    assert "Réponse confidentielle de la session A" not in joined
+    assert second_prompt[-1].content == "Question B"
+
+
+def test_agent_rejects_invalid_memory_scope(conn):
+    provider = FakeProvider(completes=[make_completion("never")])
+    with pytest.raises(ValueError):
+        run_agent(
+            provider,
+            conn,
+            agent_request("Bonjour", conversation_id="conv-1", memory_scope="bad scope!"),
+            session_store=SessionStore(),
+        )
+    assert provider.calls == []
+
+
+def test_agent_handles_concurrent_sessions_without_cross_talk(conn):
+    import threading
+
+    store = SessionStore()
+    errors: list[BaseException] = []
+    replies: dict[str, str] = {}
+    lock = threading.Lock()
+
+    def worker(index: int) -> None:
+        thread_conn = duckdb.connect(":memory:")
+        try:
+            create_schema(thread_conn)
+            token = f"sess_concurrent_{index:04d}"
+            provider = FakeProvider(completes=[make_completion(f"Réponse {index}")])
+            result = run_agent(
+                provider,
+                thread_conn,
+                agent_request(f"Question {index}", conversation_id="conv-par", memory_scope=token),
+                session_store=store,
+            )
+            with lock:
+                replies[token] = result.reply
+        except BaseException as exc:  # noqa: BLE001
+            with lock:
+                errors.append(exc)
+        finally:
+            thread_conn.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert len(replies) == 8
+    for index in range(8):
+        token = f"sess_concurrent_{index:04d}"
+        messages = store.get("conv-par", scope=token)
+        assert messages is not None
+        assert [m.content for m in messages] == [f"Question {index}", f"Réponse {index}"]
+
+
+def test_agent_reference_tool_answer_is_grounded_and_cited(conn, monkeypatch):
+    import api.reference_search as reference_search
+
+    calls: list[str] = []
+
+    def fake_http(url: str, timeout: float):
+        calls.append(url)
+        return {
+            "query": {
+                "pages": {
+                    "42": {
+                        "index": 1,
+                        "title": "Communauté économique des États de l'Afrique de l'Ouest",
+                        "fullurl": "https://fr.wikipedia.org/wiki/CEDEAO",
+                        "extract": (
+                            "La CEDEAO est une organisation intergouvernementale ouest-africaine "
+                            "créée en 1975. Elle compte 15 États membres en 2024."
+                        ),
+                    }
+                }
+            }
+        }
+
+    monkeypatch.setattr(reference_search, "_http_get_json", fake_http)
+    reference_search.clear_reference_cache()
+
+    from api.agent_tools import execute_tool
+
+    def executor(name: str, args: dict[str, Any], connection, *, sql_budget=None):
+        result = execute_tool(name, args, connection, sql_budget=sql_budget)
+        # Route the real reference lookup through the monkeypatched transport.
+        if name == "search_reference":
+            assert calls, "search_reference must perform the external lookup"
+        return result
+
+    provider = FakeProvider(
+        completes=[
+            make_completion(
+                tool_calls=(
+                    tool_call(
+                        "search_reference",
+                        {"query": "CEDEAO", "language": "fr"},
+                        "call-ref",
+                    ),
+                )
+            ),
+            make_completion(
+                "La **CEDEAO** est une organisation intergouvernementale ouest-africaine "
+                "créée en 1975, qui compte 15 États membres en 2024. Il s'agit d'un contexte "
+                "externe, pas d'une donnée de l'entrepôt.\n"
+                "- Source : Wikipédia — CEDEAO (https://fr.wikipedia.org/wiki/CEDEAO)"
+            ),
+        ]
+    )
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("C'est quoi la CEDEAO ?", language="fr"),
+        session_store=SessionStore(),
+        executor=executor,
+    )
+    assert result.tool_calls[0].name == "search_reference"
+    assert any(citation.get("kind") == "web" for citation in result.citations)
+    web_citations = [c for c in result.citations if c.get("kind") == "web"]
+    assert web_citations[0]["label"].startswith("Wikipédia (fr)")
+    assert web_citations[0]["url"] == "https://fr.wikipedia.org/wiki/CEDEAO"
+    assert "numeric_grounding_failed" not in result.warnings
+    assert "1975" in result.reply
+    tool_payload = provider.calls[1][-1]
+    assert tool_payload.role == "tool"
+    assert UNTRUSTED_MARKER in tool_payload.content

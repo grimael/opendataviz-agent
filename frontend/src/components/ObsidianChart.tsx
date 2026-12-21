@@ -4,8 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ChartSpec, Language } from "@/api/types";
 import { buildChartOption } from "@/charts/options";
 import { chartToCsv } from "@/charts/csv";
+import {
+  chartExportStem,
+  downloadDataUrl,
+  renderChartImage,
+  type ChartImageFormat,
+} from "@/charts/export";
 import { AFRICA_GEO, AFRICA_MAP_NAME } from "@/charts/africa";
-import { IconClose, IconExpand, IconExport } from "./Icons";
+import { IconClose, IconExpand } from "./Icons";
 
 interface ObsidianChartProps {
   spec: ChartSpec;
@@ -107,8 +113,12 @@ function EChartCanvas({ spec, locale, height = 260 }: { spec: ChartSpec; locale:
 
 export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
   const [expanded, setExpanded] = useState(false);
+  const [exporting, setExporting] = useState<ChartImageFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const badge = spec.status ? STATUS_LABELS[spec.status]?.[locale] : undefined;
+  // KPI tiles and tables are DOM components, not ECharts canvases.
+  const supportsImageExport = spec.kind !== "kpi" && spec.kind !== "table";
 
   const downloadCsv = () => {
     const csv = chartToCsv(spec);
@@ -116,9 +126,62 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(spec.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+    a.download = `${chartExportStem(spec)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadImage = async (format: ChartImageFormat) => {
+    if (exporting) return;
+    setExporting(format);
+    setExportError(null);
+    try {
+      const dataUrl = await renderChartImage(spec, locale, format);
+      downloadDataUrl(dataUrl, `${chartExportStem(spec)}.${format}`);
+    } catch {
+      setExportError(
+        locale === "fr" ? "Export image impossible pour ce graphique." : "Image export failed for this chart.",
+      );
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const renderExportControls = (variant: "compact" | "full") => {
+    const base =
+      variant === "compact"
+        ? "font-mono-term btn-outline h-7 px-1.5 text-[9.5px] font-semibold uppercase tracking-wider disabled:opacity-50"
+        : "btn-outline-strong font-mono-term flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold uppercase disabled:opacity-50";
+    return (
+      <>
+        <button
+          type="button"
+          onClick={downloadCsv}
+          title={locale === "fr" ? "Télécharger les données (CSV)" : "Download data (CSV)"}
+          className={base}
+        >
+          CSV
+        </button>
+        {supportsImageExport
+          ? (["png", "svg"] as const).map((format) => (
+              <button
+                key={format}
+                type="button"
+                onClick={() => void downloadImage(format)}
+                disabled={exporting !== null}
+                title={
+                  locale === "fr"
+                    ? `Télécharger le graphique en ${format.toUpperCase()}`
+                    : `Download chart as ${format.toUpperCase()}`
+                }
+                className={base}
+              >
+                {exporting === format ? "…" : format.toUpperCase()}
+              </button>
+            ))
+          : null}
+      </>
+    );
   };
 
   const renderContent = (height: number) => {
@@ -237,14 +300,7 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={downloadCsv}
-              title={locale === "fr" ? "Exporter CSV" : "Export CSV"}
-              className="btn-outline flex h-7 w-7 items-center justify-center"
-            >
-              <IconExport />
-            </button>
+            {renderExportControls("compact")}
             <button
               type="button"
               onClick={() => setExpanded(true)}
@@ -262,6 +318,12 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
           <span className="truncate">{spec.source}</span>
           {spec.period ? <span className="shrink-0">{spec.period}</span> : null}
         </div>
+
+        {exportError ? (
+          <div className="border-t border-[#C81E1E]/30 bg-[#C81E1E14] px-3.5 py-2 text-[11px] font-medium text-[#C81E1E]">
+            {exportError}
+          </div>
+        ) : null}
       </article>
 
       {expanded ? (
@@ -284,14 +346,7 @@ export function ObsidianChart({ spec, locale }: ObsidianChartProps) {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={downloadCsv}
-                  className="btn-outline-strong font-mono-term flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold uppercase"
-                >
-                  <IconExport />
-                  CSV
-                </button>
+                {renderExportControls("full")}
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}

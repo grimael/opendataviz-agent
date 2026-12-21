@@ -85,6 +85,9 @@ class AgentRequest:
     conversation_id: str | None = None
     language: str | None = None
     request_id: str | None = None
+    # Opaque client session token: isolates server memory between browser
+    # sessions even when a conversation id is reused or guessed.
+    memory_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -245,6 +248,10 @@ class _Runner:
         self.emit = emit
         self.cancel_event = cancel_event
         self.streaming = streaming
+        scope = (request.memory_scope or "").strip()
+        if scope and not is_valid_session_id(scope):
+            raise ValueError("invalid memory_scope")
+        self.memory_scope = scope
 
     # --- events / memory -------------------------------------------------
     def _emit(self, event: dict[str, Any]) -> None:
@@ -271,6 +278,7 @@ class _Runner:
             self.request.message,
             reply,
             seed=seed_messages,
+            scope=self.memory_scope,
         )
 
     def _resolve_history(self) -> tuple[list[AgentMessage], list[AgentMessage]]:
@@ -288,7 +296,7 @@ class _Runner:
             return client_history, []
         if not is_valid_session_id(cid):
             raise ValueError("invalid conversation_id")
-        stored = self.session_store.get(cid)
+        stored = self.session_store.get(cid, scope=self.memory_scope)
         if stored:
             history = _normalise_history(
                 stored,

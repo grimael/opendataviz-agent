@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 import uuid
@@ -45,7 +46,12 @@ from ..llm import (
     get_llm,
     normalize_llm_error,
 )
-from ..security import enforce_token_budget, require_scope, require_site_origin
+from ..security import (
+    enforce_token_budget,
+    rate_limit_identity,
+    require_scope,
+    require_site_origin,
+)
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 logger = logging.getLogger(__name__)
@@ -54,6 +60,22 @@ MAX_MESSAGE_LENGTH = MAX_MESSAGE_CHARS
 
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_POLL_SECONDS = 0.2
+
+SESSION_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _agent_rate_key(request: Request) -> str:
+    """Per-session quota so concurrent users behind one IP do not starve.
+
+    The opaque session token comes from the client's session storage. Without
+    a well-formed token (or with a junk one) the caller falls back to the
+    regular per-IP / per-key identity, so rotating junk headers gives no
+    fresh quota. The global per-IP middleware quota still caps abuse.
+    """
+    token = (request.headers.get("X-Session-Token") or "").strip()
+    if SESSION_TOKEN_RE.match(token):
+        return f"session:{token}"
+    return rate_limit_identity(request)
 
 
 class ChatMessage(BaseModel):
@@ -67,6 +89,15 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = Field(
         default=None,
         min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+    # Opaque per-browser-session token generated client-side (never an API key).
+    # Server memory is scoped by (session_token, conversation_id) so a new
+    # browser session never reads a previous user's conversation memory.
+    session_token: str | None = Field(
+        default=None,
+        min_length=8,
         max_length=64,
         pattern=r"^[A-Za-z0-9_-]+$",
     )
@@ -140,6 +171,7 @@ def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
         conversation_id=req.conversation_id,
         language=req.language,
         request_id=request_id,
+        memory_scope=req.session_token,
     )
 
 
@@ -171,7 +203,7 @@ def _internal_error(request_id: str) -> LLMError:
     response_model_exclude_none=True,
     dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
 )
-@limiter.limit("6/minute;40/hour")
+@limiter.limit("6/minute;40/hour", key_func=_agent_rate_key)
 def chat(
     request: Request,
     response: Response,
@@ -288,7 +320,7 @@ async def _stream_event_iterator(
     "/chat/stream",
     dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
 )
-@limiter.limit("6/minute;40/hour")
+@limiter.limit("6/minute;40/hour", key_func=_agent_rate_key)
 async def chat_stream(
     request: Request,
     response: Response,

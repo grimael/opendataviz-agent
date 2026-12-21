@@ -6,6 +6,7 @@ import { fetchHealth, type HealthInfo, normalizeChatError, streamChat } from "@/
 import {
   BrandMark,
   IconArrowUpRight,
+  IconExport,
   IconLayers,
   IconNodes,
   IconPanel,
@@ -17,8 +18,16 @@ import {
   IconTerminal,
   IconTrash,
 } from "./Icons";
+import { CopyButton } from "./CopyButton";
 import { ObsidianChart } from "./ObsidianChart";
 import { MarkdownText } from "./MarkdownText";
+import {
+  clearLegacyConversationStorage,
+  getSessionToken,
+  loadSessionConversations,
+  makeId,
+  saveSessionConversations,
+} from "@/lib/session";
 
 interface Message {
   id: string;
@@ -37,8 +46,6 @@ interface Conversation {
   updatedAt: number;
   messages: Message[];
 }
-
-const STORAGE_KEY = "odv-agent-terminal-v2";
 
 const SUGGESTIONS: Record<
   Language,
@@ -106,29 +113,23 @@ const SUGGESTIONS: Record<
   ],
 };
 
-function makeId(): string {
-  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+function makeConversation(): Conversation {
+  return {
+    id: makeId("conv_"),
+    title: "Nouvelle analyse",
+    updatedAt: Date.now(),
+    messages: [],
+  };
 }
 
-function loadConversations(): Conversation[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveConversations(items: Conversation[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, 30)));
-  } catch {
-    // Ignore storage quota issues cleanly.
-  }
+function analysisFileName(title: string): string {
+  const stem = (title || "analyse")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${stem || "analyse"}.txt`;
 }
 
 export function AgentWorkspace() {
@@ -146,19 +147,17 @@ export function AgentWorkspace() {
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const sessionTokenRef = useRef<string>("");
 
   useEffect(() => {
-    const saved = loadConversations();
+    clearLegacyConversationStorage();
+    sessionTokenRef.current = getSessionToken();
+    const saved = loadSessionConversations<Conversation>();
     if (saved.length > 0) {
       setConversations(saved);
       setActiveId(saved[0].id);
     } else {
-      const initial: Conversation = {
-        id: makeId(),
-        title: "Nouvelle analyse",
-        updatedAt: Date.now(),
-        messages: [],
-      };
+      const initial = makeConversation();
       setConversations([initial]);
       setActiveId(initial.id);
     }
@@ -166,7 +165,7 @@ export function AgentWorkspace() {
 
   useEffect(() => {
     if (conversations.length > 0) {
-      saveConversations(conversations);
+      saveSessionConversations(conversations);
     }
   }, [conversations]);
 
@@ -219,6 +218,37 @@ export function AgentWorkspace() {
     return list;
   }, [activeConv]);
 
+  const analysisText = useMemo(() => {
+    if (!activeConv) return "";
+    const speaker = locale === "fr" ? "Vous" : "You";
+    return activeConv.messages
+      .filter((m) => m.content.trim())
+      .map((m) => {
+        let block = `${m.role === "user" ? speaker : "OpenDataViz Agent"}\n${m.content.trim()}`;
+        if (m.citations?.length) {
+          const lines = m.citations.map(
+            (c) => `- ${c.label}${c.url ? ` (${c.url})` : ""}`,
+          );
+          block += `\n\n${locale === "fr" ? "Sources" : "Sources"} :\n${lines.join("\n")}`;
+        }
+        return block;
+      })
+      .join("\n\n");
+  }, [activeConv, locale]);
+
+  const resizeInput = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    const maxHeight = 144; // Tailwind max-h-36
+    el.style.height = "auto";
+    el.style.height = `${Math.max(44, Math.min(el.scrollHeight, maxHeight))}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  };
+
+  useEffect(() => {
+    resizeInput();
+  }, [input]);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -227,12 +257,8 @@ export function AgentWorkspace() {
 
   const createConversation = () => {
     if (isStreaming) abortRef.current?.abort();
-    const next: Conversation = {
-      id: makeId(),
-      title: locale === "fr" ? "Nouvelle analyse" : "New analysis",
-      updatedAt: Date.now(),
-      messages: [],
-    };
+    const next = makeConversation();
+    next.title = locale === "fr" ? "Nouvelle analyse" : "New analysis";
     setConversations((prev) => [next, ...prev]);
     setActiveId(next.id);
     setInput("");
@@ -244,12 +270,8 @@ export function AgentWorkspace() {
     setConversations((prev) => {
       const remaining = prev.filter((c) => c.id !== id);
       if (remaining.length === 0) {
-        const fresh: Conversation = {
-          id: makeId(),
-          title: locale === "fr" ? "Nouvelle analyse" : "New analysis",
-          updatedAt: Date.now(),
-          messages: [],
-        };
+        const fresh = makeConversation();
+        fresh.title = locale === "fr" ? "Nouvelle analyse" : "New analysis";
         setActiveId(fresh.id);
         return [fresh];
       }
@@ -316,6 +338,8 @@ export function AgentWorkspace() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    const sessionToken = sessionTokenRef.current || getSessionToken();
+    sessionTokenRef.current = sessionToken;
 
     try {
       await streamChat(
@@ -323,6 +347,7 @@ export function AgentWorkspace() {
           message: query,
           history,
           conversation_id: convId,
+          session_token: sessionToken,
         },
         (event) => {
           if (event.type === "delta" && event.text) {
@@ -393,6 +418,17 @@ export function AgentWorkspace() {
       e.preventDefault();
       sendMessage();
     }
+  };
+
+  const downloadAnalysis = () => {
+    if (!analysisText) return;
+    const blob = new Blob([analysisText], { type: "text/plain;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = analysisFileName(activeConv?.title ?? "");
+    anchor.click();
+    URL.revokeObjectURL(url);
   };
 
   const isEmpty = !activeConv || activeConv.messages.length === 0;
@@ -618,6 +654,36 @@ export function AgentWorkspace() {
               </div>
             ) : (
               <div className="space-y-6 pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8DCE3] pb-2">
+                  <span className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7A818E]">
+                    {locale === "fr"
+                      ? `${activeConv.messages.length} message(s) · session isolée`
+                      : `${activeConv.messages.length} message(s) · isolated session`}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <CopyButton
+                      text={analysisText}
+                      label={locale === "fr" ? "Copier l'analyse" : "Copy analysis"}
+                      copiedLabel={locale === "fr" ? "Analyse copiée" : "Analysis copied"}
+                      className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12]"
+                    />
+                    <button
+                      type="button"
+                      onClick={downloadAnalysis}
+                      disabled={!analysisText}
+                      title={
+                        locale === "fr"
+                          ? "Télécharger l'analyse en texte"
+                          : "Download analysis as text"
+                      }
+                      className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <IconExport />
+                      {locale === "fr" ? "TXT" : "TXT"}
+                    </button>
+                  </div>
+                </div>
+
                 {activeConv.messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -625,7 +691,15 @@ export function AgentWorkspace() {
                   >
                     {msg.role === "user" ? (
                       <div className="max-w-[82%] border border-[#0D0F12] bg-[#0D0F12] px-4 py-3 text-[14px] font-medium leading-[1.55] text-white">
-                        {msg.content}
+                        <div>{msg.content}</div>
+                        <div className="mt-2 flex justify-end border-t border-white/15 pt-1.5">
+                          <CopyButton
+                            text={msg.content}
+                            label={locale === "fr" ? "Copier" : "Copy"}
+                            copiedLabel={locale === "fr" ? "Copié" : "Copied"}
+                            className="font-mono-term inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-white/70 transition-colors hover:text-white"
+                          />
+                        </div>
                       </div>
                     ) : (
                       <div className="w-full space-y-2">
@@ -680,14 +754,39 @@ export function AgentWorkspace() {
                               <span className="font-mono-term mr-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#7A818E]">
                                 SOURCES
                               </span>
-                              {msg.citations.slice(0, 5).map((c, idx) => (
-                                <span
-                                  key={idx}
-                                  className="font-mono-term border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] text-[#4A505C]"
-                                >
-                                  {c.label}
-                                </span>
-                              ))}
+                              {msg.citations.map((c, idx) =>
+                                c.url ? (
+                                  <a
+                                    key={idx}
+                                    href={c.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={c.url}
+                                    className="font-mono-term inline-flex items-center gap-1 border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] text-[#4A505C] transition-colors hover:border-[#0047FF] hover:text-[#0047FF]"
+                                  >
+                                    {c.label}
+                                    <IconArrowUpRight size={10} />
+                                  </a>
+                                ) : (
+                                  <span
+                                    key={idx}
+                                    className="font-mono-term border border-[#D8DCE3] bg-[#F4F5F7] px-2 py-0.5 text-[10px] text-[#4A505C]"
+                                  >
+                                    {c.label}
+                                  </span>
+                                ),
+                              )}
+                            </div>
+                          ) : null}
+
+                          {msg.content && !msg.streaming ? (
+                            <div className="mt-3 flex items-center justify-end gap-2 border-t border-[#D8DCE3] pt-2">
+                              <CopyButton
+                                text={msg.content}
+                                label={locale === "fr" ? "Copier la réponse" : "Copy answer"}
+                                copiedLabel={locale === "fr" ? "Réponse copiée" : "Answer copied"}
+                                className="font-mono-term inline-flex items-center gap-1.5 border border-[#D8DCE3] bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#4A505C] transition-colors hover:border-[#0D0F12] hover:text-[#0D0F12]"
+                              />
                             </div>
                           ) : null}
                         </div>
@@ -723,7 +822,7 @@ export function AgentWorkspace() {
                     ? "Posez une question économique, demandez une comparaison ou un graphique..."
                     : "Ask an economic question, request a comparison or chart..."
                 }
-                className="max-h-36 flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[14px] leading-[1.5] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none"
+                className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-hidden bg-transparent px-3.5 py-2.5 text-[14px] leading-[1.5] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none"
               />
               {isStreaming ? (
                 <button
@@ -811,8 +910,8 @@ export function AgentWorkspace() {
                   </div>
                   <p className="mt-1 text-[12px] leading-[1.55] text-[#4A505C]">
                     {locale === "fr"
-                      ? "Les graphiques ECharts générés par l'agent apparaîtront ici avec export CSV et plein écran."
-                      : "ECharts generated by the agent will appear here with CSV export and fullscreen."}
+                      ? "Les graphiques ECharts générés par l'agent apparaîtront ici avec export CSV, PNG, SVG et plein écran."
+                      : "ECharts generated by the agent will appear here with CSV, PNG, SVG export and fullscreen."}
                   </p>
                 </div>
               )
@@ -822,7 +921,25 @@ export function AgentWorkspace() {
                   <div key={idx} className="flex items-start gap-2.5 p-3 text-[12px]">
                     <IconShield className="mt-0.5 shrink-0 text-[#00875A]" />
                     <div className="min-w-0">
-                      <div className="font-semibold text-[#0D0F12]">{c.label}</div>
+                      {c.url ? (
+                        <a
+                          href={c.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={c.url}
+                          className="inline-flex items-center gap-1 font-semibold text-[#0D0F12] hover:text-[#0047FF]"
+                        >
+                          {c.label}
+                          <IconArrowUpRight size={11} />
+                        </a>
+                      ) : (
+                        <div className="font-semibold text-[#0D0F12]">{c.label}</div>
+                      )}
+                      {c.url ? (
+                        <div className="mt-0.5 break-all text-[10.5px] text-[#4A505C]">
+                          {c.url}
+                        </div>
+                      ) : null}
                       {c.kind ? (
                         <div className="font-mono-term mt-0.5 text-[10px] uppercase tracking-wider text-[#7A818E]">
                           {c.kind}

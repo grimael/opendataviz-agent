@@ -25,15 +25,26 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolate_phase9_runtime_state():
-    """Reset cache, metrics and daily token budget around every test."""
+    """Reset cache, metrics and daily token budget around every test.
+
+    The orchestration CI job only installs ingestion, Dagster and test
+    requirements (no FastAPI), so ``api.cache`` is optional here; caching is
+    still reset whenever the API stack is available.
+    """
     from api import budget
-    from api.cache import query_cache
     from api.observability import metrics
 
-    query_cache.clear()
+    try:
+        from api.cache import query_cache
+    except ImportError:
+        query_cache = None
+
+    if query_cache is not None:
+        query_cache.clear()
     budget.reset_token_budget()
     metrics.reset()
     yield
-    query_cache.clear()
+    if query_cache is not None:
+        query_cache.clear()
     budget.reset_token_budget()
     metrics.reset()

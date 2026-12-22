@@ -222,13 +222,17 @@ def agent_request(
     conversation_id: str | None = None,
     language: str | None = None,
     request_id: str = "req-agent-test",
+    memory_scope: str | None = None,
+    progressive: bool = False,
 ) -> AgentRequest:
     return AgentRequest(
         message=message,
         history=tuple(AgentMessage(role=role, content=content) for role, content in history),  # type: ignore[arg-type]
         conversation_id=conversation_id,
         language=language,
+        memory_scope=memory_scope,
         request_id=request_id,
+        progressive=progressive,
     )
 
 
@@ -1017,6 +1021,61 @@ def test_agent_cautious_fallback_is_bilingual(conn):
     assert "confirm" in result.reply.lower()
 
 
+def test_agent_fallback_keeps_grounded_sentences_and_drops_unverified_claims(conn):
+    provider = FakeProvider(
+        completes=[
+            make_completion(
+                "Le PIB du Ghana est de 999,9 milliards. "
+                "Ces données proviennent de la Banque mondiale."
+            ),
+            make_completion("not json at all"),
+        ]
+    )
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quel est le PIB du Ghana ?"),
+        session_store=SessionStore(),
+    )
+    assert result.warnings == ["numeric_grounding_failed"]
+    assert "999" not in result.reply
+    assert "Banque mondiale" in result.reply
+    assert result.reply != CAUTIOUS_REPLIES["fr"]
+
+
+def test_intelligent_fallback_summarises_verified_tool_values_and_is_number_safe():
+    from agent.fallback import safe_fallback_reply, strip_ungrounded_sentences
+    from agent.grounding import GroundingReferences
+
+    tool_result = {
+        "indicator": {"name": "PIB"},
+        "ranking": [
+            {"country": "Nigeria", "value": 160.0, "year": 2022},
+            {"country": "Ghana", "value": 60.0, "year": 2022},
+        ],
+    }
+    references = GroundingReferences()
+    references.add_payload(tool_result)
+    reply = safe_fallback_reply(
+        "Le PIB est de 999,9 milliards.",
+        references,
+        "fr",
+        tool_results=[tool_result],
+    )
+    assert "999" not in reply
+    assert "160" in reply and "Nigeria" in reply
+    assert "60" in reply and "Ghana" in reply
+    # Every number in the fallback is grounded in the tool payload.
+    assert validate_reply(reply, references).grounded
+    kept, dropped = strip_ungrounded_sentences(
+        "La valeur est de 999. Le Nigeria est premier.", references
+    )
+    assert kept == "Le Nigeria est premier." and dropped is True
+    assert safe_fallback_reply("Aucun chiffre ici.", GroundingReferences(), "en") == (
+        "Aucun chiffre ici."
+    )
+
+
 def test_agent_accepts_rounded_numbers_without_correction(conn):
     provider = FakeProvider(
         completes=[
@@ -1154,7 +1213,7 @@ def test_done_payload_contains_optional_fields_only_when_present(conn):
     result = run_agent(
         provider,
         conn,
-        agent_request("Bonjour", conversation_id="conv-done"),
+        agent_request("Quel est le PIB du Ghana ?", conversation_id="conv-done"),
         session_store=SessionStore(),
     )
     payload = result.done_payload()
@@ -1168,7 +1227,7 @@ def test_done_payload_contains_optional_fields_only_when_present(conn):
     result2 = run_agent(
         provider2,
         conn,
-        agent_request("Bonjour"),
+        agent_request("Quel est le PIB du Ghana ?"),
         session_store=SessionStore(),
     )
     assert "conversation_id" not in result2.done_payload()
@@ -1323,3 +1382,357 @@ def test_heartbeat_seconds_reads_environment(monkeypatch):
     assert agent_route._heartbeat_seconds() == 0.0
     monkeypatch.setenv("AGENT_SSE_HEARTBEAT_SECONDS", "not-a-number")
     assert agent_route._heartbeat_seconds() == agent_route.SSE_HEARTBEAT_SECONDS
+
+# ---------------------------------------------------------------------------
+# Session isolation, concurrent users, external reference tool
+# ---------------------------------------------------------------------------
+
+
+def test_session_store_scopes_isolate_same_conversation_id_across_sessions():
+    store = SessionStore()
+    store.record_turn("conv-shared", "Question A", "Réponse A", scope="session-a")
+
+    assert store.get("conv-shared", scope="session-a") is not None
+    # Another browser session reusing the same conversation id sees nothing.
+    assert store.get("conv-shared", scope="session-b") is None
+    assert store.get("conv-shared") is None
+    assert len(store) == 1
+
+    store.record_turn("conv-shared", "Question B", "Réponse B", scope="session-b")
+    a = store.get("conv-shared", scope="session-a")
+    b = store.get("conv-shared", scope="session-b")
+    assert [m.content for m in a or []] == ["Question A", "Réponse A"]
+    assert [m.content for m in b or []] == ["Question B", "Réponse B"]
+    assert len(store) == 2
+
+
+def test_agent_memory_does_not_leak_between_session_tokens(conn):
+    store = SessionStore()
+    provider = FakeProvider(
+        completes=[
+            make_completion("Réponse confidentielle de la session A."),
+            make_completion("Réponse de la session B."),
+        ]
+    )
+    run_agent(
+        provider,
+        conn,
+        agent_request(
+            "Question privée A",
+            conversation_id="conv-same",
+            memory_scope="sess_aaaaaaaaaaaaaaaa",
+        ),
+        session_store=store,
+    )
+    # Session B sends the same conversation id (e.g. copied URL or old tab):
+    # the server must not replay session A's memory.
+    run_agent(
+        provider,
+        conn,
+        agent_request(
+            "Question B",
+            conversation_id="conv-same",
+            memory_scope="sess_bbbbbbbbbbbbbbbb",
+        ),
+        session_store=store,
+    )
+    second_prompt = provider.calls[1]
+    joined = "\n".join(message.content for message in second_prompt[1:])
+    assert "Question privée A" not in joined
+    assert "Réponse confidentielle de la session A" not in joined
+    assert second_prompt[-1].content == "Question B"
+
+
+def test_agent_rejects_invalid_memory_scope(conn):
+    provider = FakeProvider(completes=[make_completion("never")])
+    with pytest.raises(ValueError):
+        run_agent(
+            provider,
+            conn,
+            agent_request("Bonjour", conversation_id="conv-1", memory_scope="bad scope!"),
+            session_store=SessionStore(),
+        )
+    assert provider.calls == []
+
+
+def test_agent_handles_concurrent_sessions_without_cross_talk(conn):
+    import threading
+
+    store = SessionStore()
+    errors: list[BaseException] = []
+    replies: dict[str, str] = {}
+    lock = threading.Lock()
+
+    def worker(index: int) -> None:
+        thread_conn = duckdb.connect(":memory:")
+        try:
+            create_schema(thread_conn)
+            token = f"sess_concurrent_{index:04d}"
+            provider = FakeProvider(completes=[make_completion(f"Réponse {index}")])
+            result = run_agent(
+                provider,
+                thread_conn,
+                agent_request(f"Question {index}", conversation_id="conv-par", memory_scope=token),
+                session_store=store,
+            )
+            with lock:
+                replies[token] = result.reply
+        except BaseException as exc:  # noqa: BLE001
+            with lock:
+                errors.append(exc)
+        finally:
+            thread_conn.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert len(replies) == 8
+    for index in range(8):
+        token = f"sess_concurrent_{index:04d}"
+        messages = store.get("conv-par", scope=token)
+        assert messages is not None
+        assert [m.content for m in messages] == [f"Question {index}", f"Réponse {index}"]
+
+
+def test_agent_reference_tool_answer_is_grounded_and_cited(conn, monkeypatch):
+    import api.reference_search as reference_search
+
+    calls: list[str] = []
+
+    def fake_http(url: str, timeout: float):
+        calls.append(url)
+        return {
+            "query": {
+                "pages": {
+                    "42": {
+                        "index": 1,
+                        "title": "Communauté économique des États de l'Afrique de l'Ouest",
+                        "fullurl": "https://fr.wikipedia.org/wiki/CEDEAO",
+                        "extract": (
+                            "La CEDEAO est une organisation intergouvernementale ouest-africaine "
+                            "créée en 1975. Elle compte 15 États membres en 2024."
+                        ),
+                    }
+                }
+            }
+        }
+
+    monkeypatch.setattr(reference_search, "_http_get_json", fake_http)
+    reference_search.clear_reference_cache()
+
+    from api.agent_tools import execute_tool
+
+    def executor(name: str, args: dict[str, Any], connection, *, sql_budget=None):
+        result = execute_tool(name, args, connection, sql_budget=sql_budget)
+        # Route the real reference lookup through the monkeypatched transport.
+        if name == "search_reference":
+            assert calls, "search_reference must perform the external lookup"
+        return result
+
+    provider = FakeProvider(
+        completes=[
+            make_completion(
+                tool_calls=(
+                    tool_call(
+                        "search_reference",
+                        {"query": "CEDEAO", "language": "fr"},
+                        "call-ref",
+                    ),
+                )
+            ),
+            make_completion(
+                "La **CEDEAO** est une organisation intergouvernementale ouest-africaine "
+                "créée en 1975, qui compte 15 États membres en 2024. Il s'agit d'un contexte "
+                "externe, pas d'une donnée de l'entrepôt.\n"
+                "- Source : Wikipédia — CEDEAO (https://fr.wikipedia.org/wiki/CEDEAO)"
+            ),
+        ]
+    )
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("C'est quoi la CEDEAO ?", language="fr"),
+        session_store=SessionStore(),
+        executor=executor,
+    )
+    assert result.tool_calls[0].name == "search_reference"
+    assert any(citation.get("kind") == "web" for citation in result.citations)
+    web_citations = [c for c in result.citations if c.get("kind") == "web"]
+    assert web_citations[0]["label"].startswith("Wikipédia (fr)")
+    assert web_citations[0]["url"] == "https://fr.wikipedia.org/wiki/CEDEAO"
+    assert "numeric_grounding_failed" not in result.warnings
+    assert "1975" in result.reply
+    tool_payload = provider.calls[1][-1]
+    assert tool_payload.role == "tool"
+    assert UNTRUSTED_MARKER in tool_payload.content
+
+
+# ---------------------------------------------------------------------------
+# Small talk fast path and progressive streaming
+# ---------------------------------------------------------------------------
+
+
+def test_smalltalk_classifier_is_strict_and_bilingual():
+    from agent.smalltalk import classify_small_talk, smalltalk_reply
+
+    assert classify_small_talk("salut expert") == "greeting"
+    assert classify_small_talk("Salut mon agent") == "greeting"
+    assert classify_small_talk("Bonjour, comment ça va ?") == "greeting"
+    assert classify_small_talk("Dis moi ce que tu sais faire") == "capabilities"
+    assert classify_small_talk("dis-moi ce que tu peux faire") == "capabilities"
+    assert classify_small_talk("Qu'est-ce que tu sais faire ?") == "capabilities"
+    assert classify_small_talk("what can you do?") == "capabilities"
+    assert classify_small_talk("merci beaucoup") == "thanks"
+    assert classify_small_talk("au revoir") == "farewell"
+    # Real questions that merely start with a greeting still reach the agent.
+    assert classify_small_talk("Bonjour, quel est le PIB du Ghana ?") is None
+    assert classify_small_talk("Salut, donne-moi le PIB du Nigeria") is None
+    assert classify_small_talk("merci de me donner le PIB du Ghana") is None
+    assert classify_small_talk("") is None
+    assert smalltalk_reply("hello", "en") is not None
+    assert smalltalk_reply("salut", "fr") is not None
+
+
+def test_smalltalk_tolerates_typos_and_repetitions_without_capturing_real_questions():
+    from agent.smalltalk import classify_small_talk
+
+    for message in (
+        "slt",
+        "salu",
+        "saluuut",
+        "salutt",
+        "bonjor",
+        "bonjouuur",
+        "bjr",
+        "bsr",
+        "cc",
+        "plop",
+        "yop",
+        "wesh",
+        "coucou",
+        "hola",
+        "yo",
+        "salut salut",
+        "bonjour à tous",
+        "salut tout le monde",
+        "slt expert",
+        "merci beaucoup",
+        "bonne journée",
+    ):
+        assert classify_small_talk(message) in {"greeting", "thanks", "farewell"}, message
+    for message in (
+        "salu, quel est le PIB du Ghana ?",
+        "bjr donne-moi la population du Kenya",
+        "cc, montre-moi un graphique",
+        "bonjour, compare le PIB du Ghana et du Nigeria",
+    ):
+        assert classify_small_talk(message) is None, message
+
+
+def test_agent_answers_smalltalk_instantly_without_llm_or_tools(conn):
+    store = SessionStore()
+    for message, language, expected in (
+        ("salut expert", "fr", "Bonjour"),
+        ("Dis moi ce que tu sais faire", "fr", "OpenDataViz"),
+        ("what can you do?", "en", "OpenDataViz"),
+        ("merci", "fr", "plaisir"),
+    ):
+        provider = FakeProvider(completes=[])
+        events: list[dict[str, Any]] = []
+        result = run_agent(
+            provider,
+            conn,
+            agent_request(message, language=language, conversation_id="conv-small"),
+            session_store=store,
+            emit=events.append,
+            streaming=True,
+        )
+        assert provider.calls == [] and provider.stream_calls == []
+        assert result.tool_calls == [] and result.charts == []
+        assert result.warnings == []
+        assert expected in result.reply
+        assert events == [{"type": "delta", "text": result.reply}]
+    stored = store.get("conv-small")
+    assert stored is not None and len(stored) == 8
+
+
+def test_agent_progressive_stream_emits_grounded_sentences_before_completion(conn):
+    provider = FakeProvider(
+        streams=[
+            stream_script(
+                "Le taux est ",
+                "12,5 %. ",
+                "La tendance reste stable.",
+            )
+        ]
+    )
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Le taux est-il de 12,5 % ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        streaming=True,
+    )
+    deltas = [event["text"] for event in events if event["type"] == "delta"]
+    assert deltas == ["Le taux est 12,5 %. ", "La tendance reste stable."]
+    assert "".join(deltas) == result.reply
+    assert result.warnings == []
+    assert all(event["type"] != "replace" for event in events)
+
+
+def test_agent_progressive_stream_withholds_ungrounded_numbers_and_replaces(conn):
+    provider = FakeProvider(
+        streams=[stream_script("Le PIB est ", "999,9 milliards. ", "Fin.")],
+        completes=[make_completion('{"reply": "Je ne peux pas confirmer ce chiffre."}')],
+    )
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quel est le PIB du Ghana ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        streaming=True,
+    )
+    assert result.reply == "Je ne peux pas confirmer ce chiffre."
+    assert result.warnings == ["numeric_claims_corrected"]
+    deltas = [event for event in events if event["type"] == "delta"]
+    assert all("999" not in event["text"] for event in deltas)
+    replaces = [event for event in events if event["type"] == "replace"]
+    assert replaces == [{"type": "replace", "text": result.reply}]
+    assert not any(event.get("text") == result.reply for event in deltas)
+
+
+def test_agent_progressive_stream_clears_tool_preamble(conn):
+    provider = FakeProvider(
+        streams=[
+            stream_script(
+                "Je vérifie. ",
+                tool_calls=(tool_call("list_countries", {}, "call-list"),),
+            ),
+            stream_script("Voici les pays."),
+        ]
+    )
+    executor, _ = make_executor({"list_countries": {"countries": []}})
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quels pays sont couverts ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        executor=executor,
+        streaming=True,
+    )
+    types = [event["type"] for event in events]
+    assert types == ["delta", "replace", "tool", "delta"]
+    assert events[0]["text"] == "Je vérifie. "
+    assert events[1]["text"] == ""
+    assert events[2]["name"] == "list_countries"
+    assert events[3]["text"] == "Voici les pays."
+    assert result.reply == "Voici les pays."

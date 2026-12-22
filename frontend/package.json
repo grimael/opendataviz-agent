@@ -1,34 +1,27 @@
 {
   "name": "opendataviz-agent-frontend",
   "private": true,
-  "version": "0.1.0",
-  "type": "module",
+  "version": "2.0.0",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "dev": "next dev --hostname 127.0.0.1 --port 5173",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 5173",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "lint": "next lint"
   },
   "dependencies": {
     "echarts": "6.1.0",
+    "next": "^15.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.1",
-    "@testing-library/jest-dom": "8.0.0",
-    "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.15",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.0.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
-    "axe-core": "4.14.1",
-    "jsdom": "31.3.0",
-    "typescript": "~5.9.3",
-    "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "~5.9.3"
   }
 }

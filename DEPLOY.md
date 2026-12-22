@@ -38,8 +38,8 @@ Variables d'environnement :
 | `LLM_MODEL` | modèle Groq optionnel (défaut `openai/gpt-oss-120b`) |
 | `GEMINI_MODEL` | **obligatoire** si `LLM_PROVIDER=gemini` (aucun défaut) |
 | `GEMINI_FALLBACK_MODEL` | modèle Gemini de secours optionnel |
-| `ALLOWED_ORIGINS` | l'URL du frontend, ex. `https://opendataviz.onrender.com` (origine morte `opendataviz-dashboard.onrender.com` retirée) |
-| `ALLOWED_HOSTS` | nom d'hôte exact de l'API, ex. `opendataviz-api.onrender.com` (avertissement au démarrage si vide avec `RENDER` ou `ENV=production`) |
+| `ALLOWED_ORIGINS` | l'URL du frontend, ex. `https://opendataviz-agent-web.onrender.com` (origine morte `opendataviz-dashboard.onrender.com` retirée) |
+| `ALLOWED_HOSTS` | nom d'hôte exact de l'API, ex. `opendataviz-agent-api.onrender.com` (avertissement au démarrage si vide avec `RENDER` ou `ENV=production`) |
 | `ENV` | `production` |
 | `API_KEYS` | optionnel, clés ≥ 16 caractères avec scopes (`<clé>:read+export`, sans scope = tous) |
 | `LOG_FORMAT` | `json` (recommandé en production, corrélé par `request_id`) |
@@ -81,8 +81,8 @@ disposant d'un volume persistant (`python -m pipeline.main snapshots`, puis
 Vérifie ensuite :
 
 ```bash
-curl https://opendataviz-api.onrender.com/health
-curl https://opendataviz-api.onrender.com/v1/meta
+curl https://opendataviz-agent-api.onrender.com/health
+curl https://opendataviz-agent-api.onrender.com/v1/meta
 ```
 
 ## Étape 2 — Connecter la synchronisation quotidienne
@@ -115,54 +115,129 @@ Déclenchement manuel : **Actions** → **Daily ETL Pipeline** → **Run workflo
 ## Étape 3 — Vérifier après déploiement
 
 ```bash
-curl -s https://opendataviz-api.onrender.com/health | jq
-curl -s "https://opendataviz-api.onrender.com/indicators" | jq '.poles | keys'
-curl -s -X POST https://opendataviz-api.onrender.com/v1/copilot/ask \
+curl -s https://opendataviz-agent-api.onrender.com/health | jq
+curl -s "https://opendataviz-agent-api.onrender.com/indicators" | jq '.poles | keys'
+curl -s -X POST https://opendataviz-agent-api.onrender.com/v1/copilot/ask \
   -H "Content-Type: application/json" \
   -d '{"question":"Quel est le PIB du Kenya en 2023 ?"}' | jq
 ```
 
 Points d'attention :
 
-- **Mise en veille** : un service gratuit inactif 15 minutes s'endort ; la
-  requête suivante le réveille en 30 à 60 secondes.
+- **Mise en veille et keep-alive** : un service web gratuit inactif 15 minutes
+  s'endort ; la requête suivante le réveille en 30 à 60 secondes. Le workflow
+  `.github/workflows/keep-alive.yml` pinge l'API toutes les 5 minutes
+  (`/health/live`, 3 tentatives, `workflow_dispatch` manuel), mais le cron
+  GitHub peut être retardé de plusieurs heures : un moniteur externe gratuit
+  reste la solution fiable (voir la section dédiée ci-dessous).
 - **Données figées entre deux déploiements** : c'est attendu, l'image embarque
   l'entrepôt. Le workflow quotidien est le mécanisme de rafraîchissement.
 - **CORS** : `ALLOWED_ORIGINS` doit correspondre exactement à l'origine du
-  dashboard (schéma + domaine, sans slash final).
+  frontend (schéma + domaine, sans slash final).
 - **CSP / en-têtes** : gérés par le middleware de l'API, voir
   [SECURITY.md](SECURITY.md).
 
-## Frontend (service statique séparé)
+## Maintien éveillé Render (keep-alive)
 
-Le frontend `frontend/` est indépendant du dashboard et se déploie comme son
-propre conteneur statique (nginx, port 8080, repli SPA, en-têtes de sécurité et
-CSP intégrés dans `frontend/nginx.conf`).
+Faits Render Free (vérifiés dans la documentation officielle) :
+
+- un service web Free s'endort après **15 minutes sans trafic entrant** et se
+  réveille en ~1 minute ;
+- le workspace dispose de **750 h d'instance/mois, partagées entre tous les
+  services web Free** ; si le quota est épuisé, **tous** les services web Free
+  sont suspendus jusqu'au mois suivant ;
+- un **site statique** Render est servi par le CDN global : gratuit, **sans
+  spin-down et hors quota d'heures d'instance** (seuls bande passante et
+  minutes de build comptent).
+
+Architecture retenue dans `render.yaml` / `.github/workflows/keep-alive.yml` :
+
+- **Frontend** (`opendataviz-agent`, `runtime: static`, URL
+  `https://opendataviz-agent.onrender.com/`) : site statique exporté par Next.js
+  (`NEXT_STATIC_EXPORT=1 npm run build` → `frontend/out/`). Il **ne s'endort
+  jamais** et ne consomme aucune heure d'instance.
+- **API** (`opendataviz-agent-api`, service web Docker Free) : seule
+  consommatrice du quota (~730 h/mois sur 750 h). Elle doit recevoir une requête
+  au moins toutes les 15 minutes. Trois couches de garde-veille :
+  1. **auto-ping interne** (`api/keepalive.py`, actif par défaut sur Render) :
+     au démarrage, l'API lit `RENDER_EXTERNAL_URL` (fourni par Render) et appelle
+     sa propre URL publique `/health/live` toutes les 10 minutes
+     (`KEEPALIVE_SELF_PING_SECONDS=600`, `0` pour désactiver) ; une erreur est
+     journalisée (`keepalive_self_ping_failed`) sans interrompre la boucle ;
+  2. **workflow GitHub** `.github/workflows/keep-alive.yml` toutes les
+     5 minutes sur `/health/live` (3 tentatives, `workflow_dispatch` manuel) ;
+  3. **moniteur externe** (recommandé en primaire, voir ci-dessous).
+
+### Migration depuis l'ancien service web Docker
+
+1. Dans le dashboard Render, synchroniser le Blueprint (`render.yaml`) : Render
+   crée le site statique `opendataviz-agent` et met à jour `ALLOWED_ORIGINS` de
+   l'API. Un service existant ne peut pas changer de runtime vers `static` :
+   c'est un nouveau service.
+2. Vérifier que `https://opendataviz-agent.onrender.com/` charge l'application
+   et qu'un message à l'agent fonctionne (CORS).
+3. Supprimer l'ancien service web `opendataviz-agent-web` dans le dashboard :
+   tant qu'il existe, il peut consommer des heures d'instance et réduire la
+   marge disponible pour l'API.
+
+### Fiabilité du ping (important)
+
+Le cron GitHub Actions s'est révélé **peu fiable sur ce dépôt** : l'ETL planifié
+à 06:00 UTC s'exécute entre 11:40 et 14:40 UTC, et le workflow keep-alive n'a
+tourné qu'une fois en plus de deux heures malgré un cron `*/5`. Pour garantir
+que l'API ne s'endorme jamais :
+
+1. **Primaire** : créer un moniteur gratuit toutes les 5 minutes (ou 10 min)
+   sur `https://opendataviz-agent-api.onrender.com/health/live` — par exemple
+   [cron-job.org](https://cron-job.org) ou
+   [UptimeRobot](https://uptimerobot.com) (compte gratuit, méthode GET,
+   succès si HTTP 200). C'est indépendant de GitHub et immédiat.
+2. **Secours** : conserver le workflow `.github/workflows/keep-alive.yml`
+   (5 minutes, 3 tentatives, `workflow_dispatch` manuel).
+3. **Vérifier le quota** : dans le dashboard Render → *Billing → Included
+   usage*, contrôler la consommation d'heures d'instance. Avec un seul service
+   web Free actif 24/7 (~730–744 h), la marge est de quelques heures par mois ;
+   tout autre service web Free du workspace entamerait cette marge. Les sites
+   statiques (dashboard `opendataviz` et frontend `opendataviz-agent`) ne
+   comptent pas.
+4. Les workflows planifiés GitHub peuvent aussi être désactivés après 60 jours
+   sans activité du dépôt : le moniteur externe reste alors la seule garantie.
+
+## Frontend (site statique + Docker local)
+
+Le frontend `frontend/` est indépendant du dashboard. En production, il est
+déployé comme **site statique Render** (CDN, sans spin-down) : le build
+`NEXT_STATIC_EXPORT=1 npm run build` active `output: "export"` dans
+`next.config.mjs` et produit `frontend/out/`, publié par
+`staticPublishPath: ./out` (avec `rootDir: ./frontend`). La variable de build
+publique `NEXT_PUBLIC_API_BASE_URL` pointe vers l'API.
+
+Le même dossier reste utilisable en local ou en conteneur Next.js classique
+(`frontend/Dockerfile`, `next start`, port 3000) sans `NEXT_STATIC_EXPORT` :
 
 ```bash
 cd frontend
-docker build --build-arg VITE_API_BASE_URL=https://opendataviz-api.onrender.com \
+npm ci
+npm run typecheck
+npm run build                              # serveur Next.js (Docker / local)
+NEXT_STATIC_EXPORT=1 npm run build         # site statique -> out/
+docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://opendataviz-agent-api.onrender.com \
   -t opendataviz-agent-frontend .
-docker run --rm -p 8080:8080 opendataviz-agent-frontend
-# http://localhost:8080  (santé : /healthz)
+docker run --rm -p 3000:3000 opendataviz-agent-frontend
 ```
 
-- **Origine croisée** : ajouter l'URL publique du frontend à `ALLOWED_ORIGINS`
-  de l'API (séparée par des virgules, sans slash final), par exemple
-  `https://opendataviz.onrender.com`. Les origines de développement
-  `http://localhost:5173` et `http://127.0.0.1:5173` sont déjà dans les
-  valeurs par défaut.
-- **Même origine** : laisser `VITE_API_BASE_URL` vide et placer un proxy
-  inverse devant le conteneur frontend et l'API (`/agent`, `/health`, `/v1`,
-  `/indicators`, `/countries` → API).
-- **CSP** : `script-src 'self'` sans `unsafe-eval` ; `connect-src` autorise
-  `'self'` et `https:` pour permettre une API sur une autre origine. Restreindre
-  à l'origine exacte de l'API si le frontend est déployé seul.
-- Aucune clé LLM dans le build : seul l'argument public `VITE_API_BASE_URL`
-  est accepté. Les clés restent uniquement côté service API.
-
-Sur Render : **New +** → **Web Service** → Dockerfile Path `frontend/Dockerfile`,
-Docker Build Context Directory `frontend`, Health Check Path `/healthz`.
+- **Origine croisée** : `ALLOWED_ORIGINS` de l'API contient les origines
+  publiques `https://opendataviz-agent.onrender.com` (site statique) et
+  `https://opendataviz-agent-web.onrender.com` (ancien service, conservé par
+  prudence), plus `https://opendataviz.onrender.com` (dashboard). Les origines
+  de développement `http://localhost:5173` et `http://127.0.0.1:5173` sont déjà
+  dans les valeurs par défaut.
+- **Aucune clé LLM dans le build** : seule la variable publique
+  `NEXT_PUBLIC_API_BASE_URL` est acceptée. Les clés restent uniquement côté
+  service API.
+- Sur Render, `render.yaml` déclare l'API (`opendataviz-agent-api`, Docker) et
+  le site statique (`opendataviz-agent`). L'ancien service web Docker
+  `opendataviz-agent-web` est à supprimer après la migration.
 
 ## Exploitation : sauvegarde, rotation et procédure d'incident
 

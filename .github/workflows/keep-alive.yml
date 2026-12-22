@@ -1,0 +1,56 @@
+name: Keep Render API Warm
+
+# Render Free spins down a web service after ~15 minutes without inbound
+# traffic (~1 minute to wake up). The workspace quota is 750 instance-hours per
+# month SHARED by every Free web service, so keeping two Docker web services
+# awake 24/7 (~1460 h) would exhaust it and Render would suspend them until the
+# next month. The frontend is therefore a Render static site (global CDN, no
+# spin-down, no instance-hours) and only the API is pinged here
+# (~730 h/month, leaving headroom).
+#
+# IMPORTANT: GitHub Actions scheduled workflows can be delayed by hours
+# (observed on this repository: ETL scheduled at 06:00 UTC ran at 11:49 and
+# 14:38 UTC, and this workflow fired once in several hours). Treat this cron
+# as a backup: configure a free external uptime monitor (cron-job.org,
+# UptimeRobot, ...) hitting https://opendataviz-agent-api.onrender.com/health/live
+# every 5 minutes as the primary keep-alive. See DEPLOY.md.
+#
+# Scheduled workflows may also be disabled after 60 days without repository
+# activity. `workflow_dispatch` allows an immediate manual ping.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive-api
+  cancel-in-progress: false
+
+jobs:
+  ping-api:
+    name: Ping API /health/live
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Keep opendataviz-agent-api awake
+        env:
+          API_HEALTH_URL: https://opendataviz-agent-api.onrender.com/health/live
+        run: |
+          set -euo pipefail
+          code="000"
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 90 "$API_HEALTH_URL" || true)
+            echo "Attempt ${attempt} -> HTTP ${code}"
+            if [ "$code" = "200" ]; then
+              echo "API is awake."
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep 10
+            fi
+          done
+          echo "::error::API health check failed (last HTTP ${code})."
+          exit 1

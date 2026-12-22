@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import time
 import uuid
@@ -45,7 +46,12 @@ from ..llm import (
     get_llm,
     normalize_llm_error,
 )
-from ..security import enforce_token_budget, require_scope, require_site_origin
+from ..security import (
+    enforce_token_budget,
+    rate_limit_identity,
+    require_scope,
+    require_site_origin,
+)
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 logger = logging.getLogger(__name__)
@@ -54,6 +60,27 @@ MAX_MESSAGE_LENGTH = MAX_MESSAGE_CHARS
 
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_POLL_SECONDS = 0.2
+
+SESSION_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _agent_rate_key(request: Request) -> str:
+    """Per-session quota so concurrent users behind one IP do not starve.
+
+    The opaque session token comes from the client's session storage. Without
+    a well-formed token (or with a junk one) the caller falls back to the
+    regular per-IP / per-key identity, so rotating junk headers gives no
+    fresh quota. The global per-IP middleware quota still caps abuse.
+    """
+    raw_token = (
+        request.headers.get("X-Session-Token")
+        or request.query_params.get("session_token")
+        or ""
+    )
+    token = raw_token.strip()
+    if SESSION_TOKEN_RE.match(token):
+        return f"session:{token}"
+    return rate_limit_identity(request)
 
 
 class ChatMessage(BaseModel):
@@ -70,7 +97,20 @@ class ChatRequest(BaseModel):
         max_length=64,
         pattern=r"^[A-Za-z0-9_-]+$",
     )
+    # Opaque per-browser-session token generated client-side (never an API key).
+    # Server memory is scoped by (session_token, conversation_id) so a new
+    # browser session never reads a previous user's conversation memory.
+    session_token: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
     language: Literal["fr", "en"] | None = None
+    # Opt-in progressive SSE (`/agent/chat/stream` only): safe grounded
+    # sentences are emitted while the model is still answering. `replace`
+    # events carry the authoritative final text if a correction occurs.
+    progressive: bool = False
 
 
 class ToolCallLog(BaseModel):
@@ -130,7 +170,12 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
+def _agent_request(
+    req: ChatRequest,
+    request_id: str,
+    *,
+    progressive: bool = False,
+) -> AgentRequest:
     return AgentRequest(
         message=req.message,
         history=tuple(
@@ -140,6 +185,8 @@ def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
         conversation_id=req.conversation_id,
         language=req.language,
         request_id=request_id,
+        memory_scope=req.session_token,
+        progressive=progressive,
     )
 
 
@@ -171,7 +218,7 @@ def _internal_error(request_id: str) -> LLMError:
     response_model_exclude_none=True,
     dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
 )
-@limiter.limit("6/minute;40/hour")
+@limiter.limit("6/minute;40/hour", key_func=_agent_rate_key)
 def chat(
     request: Request,
     response: Response,
@@ -288,7 +335,7 @@ async def _stream_event_iterator(
     "/chat/stream",
     dependencies=[Depends(require_site_origin), Depends(require_scope("agent"))],
 )
-@limiter.limit("6/minute;40/hour")
+@limiter.limit("6/minute;40/hour", key_func=_agent_rate_key)
 async def chat_stream(
     request: Request,
     response: Response,
@@ -297,16 +344,20 @@ async def chat_stream(
 ):
     """Same agent loop as /chat, streamed as Server-Sent Events.
 
-    Events: ``delta`` (answer text), ``tool`` (a tool just ran), ``chart``
-    (validated chart spec), ``heartbeat`` (keep-alive), ``done`` (reply,
-    citations, tool log, charts) and ``error`` (normalized code, message,
-    request_id). Client disconnects set a cancellation event checked between
-    LLM turns and tool executions.
+    Events: ``delta`` (progressive answer text; with ``progressive=true``
+    complete grounded sentences arrive while the model is still writing),
+    ``replace`` (authoritative text replacing what was streamed so far, e.g.
+    numeric correction; only with ``progressive=true``), ``tool`` (a tool just
+    ran), ``chart`` (validated chart spec), ``heartbeat`` (keep-alive),
+    ``done`` (final reply, citations, tool log, charts) and ``error``
+    (normalized code, message, request_id). ``done.reply`` is always the
+    authoritative final answer. Client disconnects set a cancellation event
+    checked between LLM turns and tool executions.
     """
     request_id = _request_id(request)
     enforce_token_budget("agent_chat_stream")
     provider = _provider_for_stream(request_id)
-    agent_request = _agent_request(req, request_id)
+    agent_request = _agent_request(req, request_id, progressive=req.progressive)
     cancel_event = threading.Event()
     out_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 

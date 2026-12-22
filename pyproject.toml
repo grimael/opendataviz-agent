@@ -1,6 +1,6 @@
 [project]
 name = "opendataviz-agent"
-version = "1.0.0"
+version = "1.1.1"
 description = "Data platform, API and AI copilot for African development indicators"
 readme = "README.md"
 license = {text = "MIT"}

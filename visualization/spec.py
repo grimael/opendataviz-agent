@@ -6,9 +6,10 @@ strict (extra fields rejected, finite numbers only, explicit payload per chart
 kind, anti-JS strings) so an invalid or misleading spec is refused before it
 reaches a client.
 
-Twelve kinds are supported: ``line``, ``area``, ``bar`` (vertical or
+Fifteen kinds are supported: ``line``, ``area``, ``bar`` (vertical or
 horizontal), ``stacked_bar``, ``scatter``, ``bubble``, ``heatmap``, ``treemap``,
-``radar``, ``choropleth``, ``kpi`` and ``table``.
+``radar``, ``choropleth``, ``pie`` (camembert / donut), ``histogram``, ``box``
+(boîte à moustache), ``kpi`` and ``table``.
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ ChartKind = Literal[
     "treemap",
     "radar",
     "choropleth",
+    "pie",
+    "histogram",
+    "box",
     "kpi",
     "table",
 ]
@@ -47,6 +51,9 @@ SUPPORTED_KINDS: tuple[str, ...] = (
     "treemap",
     "radar",
     "choropleth",
+    "pie",
+    "histogram",
+    "box",
     "kpi",
     "table",
 )
@@ -59,7 +66,9 @@ ChartStatus = Literal[
     "unknown",
 ]
 
-_SERIES_KINDS = frozenset({"line", "area", "bar", "stacked_bar", "radar"})
+_SERIES_KINDS = frozenset(
+    {"line", "area", "bar", "stacked_bar", "radar", "pie", "histogram"}
+)
 _SIDE_KINDS = frozenset({"bar", "stacked_bar"})
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 _ISO3_RE = re.compile(r"^[A-Z]{3}$")
@@ -162,6 +171,31 @@ class TreemapNode(_ChartModel):
         return value
 
 
+class BoxItem(_ChartModel):
+    """Five-number summary (+ Tukey outliers) for one box-plot group."""
+
+    label: str = Field(min_length=1, max_length=200)
+    min: float | int
+    q1: float | int
+    median: float | int
+    q3: float | int
+    max: float | int
+    outliers: list[float | int] = Field(default_factory=list, max_length=500)
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        return _safe_text(value, "box.label")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "BoxItem":
+        if not (self.min <= self.q1 <= self.median <= self.q3 <= self.max):
+            raise ValueError(
+                "une boîte à moustache exige min <= q1 <= médiane <= q3 <= max"
+            )
+        return self
+
+
 class ChoroplethRegion(_ChartModel):
     iso3: str = Field(min_length=3, max_length=3)
     label: str | None = Field(default=None, max_length=200)
@@ -216,6 +250,7 @@ class ChartSpec(_ChartModel):
     points: list[ChartPoint] = Field(default_factory=list, max_length=1000)
     cells: list[HeatmapCell] = Field(default_factory=list, max_length=2000)
     nodes: list[TreemapNode] = Field(default_factory=list, max_length=500)
+    boxes: list[BoxItem] = Field(default_factory=list, max_length=200)
     regions: list[ChoroplethRegion] = Field(default_factory=list, max_length=300)
     kpis: list[KpiItem] = Field(default_factory=list, max_length=24)
     columns: list[TableColumn] = Field(default_factory=list, max_length=40)
@@ -272,6 +307,8 @@ class ChartSpec(_ChartModel):
             self._validate_heatmap()
         elif kind == "treemap":
             self._validate_treemap()
+        elif kind == "box":
+            self._validate_box()
         elif kind == "choropleth":
             self._validate_choropleth()
         elif kind == "kpi":
@@ -287,6 +324,7 @@ class ChartSpec(_ChartModel):
             "points": bool(self.points),
             "cells": bool(self.cells),
             "nodes": bool(self.nodes),
+            "boxes": bool(self.boxes),
             "regions": bool(self.regions),
             "kpis": bool(self.kpis),
             "columns": bool(self.columns),
@@ -304,7 +342,8 @@ class ChartSpec(_ChartModel):
         if self.y_min is not None and self.y_max is not None and self.y_min >= self.y_max:
             raise ValueError("y_min doit être strictement inférieur à y_max")
         if (
-            self.kind in {"line", "area", "bar", "stacked_bar", "scatter", "bubble"}
+            self.kind
+            in {"line", "area", "bar", "stacked_bar", "scatter", "bubble", "histogram"}
             and self.y_min is not None
             and self.y_min > 0
             and not self.truncate_axes
@@ -341,6 +380,20 @@ class ChartSpec(_ChartModel):
             raise ValueError("les séries ne contiennent aucune valeur")
         if kind == "radar" and len(self.labels) < 3:
             raise ValueError("un radar nécessite au moins 3 axes")
+        if kind == "pie":
+            if len(self.series) != 1:
+                raise ValueError("un camembert (pie) accepte une seule série de valeurs")
+            values = [value for value in self.series[0].data if value is not None]
+            if any(value < 0 for value in values):
+                raise ValueError("un camembert exige des valeurs positives ou nulles")
+            if not any(value > 0 for value in values):
+                raise ValueError("un camembert exige au moins une valeur positive")
+        if kind == "histogram":
+            if len(self.series) != 1:
+                raise ValueError("un histogramme accepte une seule série d'effectifs")
+            values = [value for value in self.series[0].data if value is not None]
+            if any(value < 0 for value in values):
+                raise ValueError("un histogramme exige des effectifs positifs ou nuls")
 
     def _validate_points(self, kind: str) -> None:
         self._reject_payloads({"points"})
@@ -371,6 +424,14 @@ class ChartSpec(_ChartModel):
             raise ValueError("un treemap nécessite des nœuds")
         if not any(node.value > 0 for node in self.nodes):
             raise ValueError("un treemap nécessite au moins une valeur positive")
+
+    def _validate_box(self) -> None:
+        self._reject_payloads({"boxes"})
+        if not self.boxes:
+            raise ValueError("une boîte à moustache nécessite des groupes (boxes)")
+        labels = [item.label for item in self.boxes]
+        if len(set(labels)) != len(labels):
+            raise ValueError("les libellés des boîtes à moustache doivent être uniques")
 
     def _validate_choropleth(self) -> None:
         self._reject_payloads({"regions"})
@@ -454,6 +515,7 @@ __all__ = [
     "ChartSpec",
     "ChartSpecError",
     "ChartStatus",
+    "BoxItem",
     "ChoroplethRegion",
     "HeatmapCell",
     "KpiItem",

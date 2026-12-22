@@ -38,7 +38,7 @@ def api_meta(
         facts = conn.execute("SELECT COUNT(*) FROM fact_indicators").fetchone()[0]
         return {
             "name": "OpenDataViz API",
-            "version": "1.0.0",
+            "version": "1.1.1",
             "status": "beta",
             "snapshot": public_snapshot_info(snapshot),
             "coverage": {

@@ -842,7 +842,7 @@ def test_agent_chat_error_is_normalized_and_hides_key_and_provider_body(
             "Origin": "https://opendataviz.onrender.com",
             "X-Request-ID": "req-route-error",
         },
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
     )
 
     assert response.status_code == 429
@@ -878,7 +878,7 @@ def test_agent_stream_error_is_normalized_and_hides_provider_details(
             "Origin": "https://opendataviz.onrender.com",
             "X-Request-ID": "req-route-stream-error",
         },
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
     )
 
     assert response.status_code == 200
@@ -1244,3 +1244,56 @@ def test_agent_stream_emits_dedicated_chart_event_and_wraps_it_in_done(
     assert done["charts"] == [chart]
     assert "warnings" not in done and "conversation_id" not in done
     agent_route.limiter.reset()
+
+def test_agent_chat_session_token_isolates_server_memory(client, monkeypatch):
+    import api.routes.agent as agent_route
+    from agent.memory import get_session_store
+
+    get_session_store().clear()
+    calls = []
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            message = SimpleNamespace(
+                content="Reponse confirmee sans chiffre",
+                tool_calls=None,
+            )
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    monkeypatch.setattr(agent_route, "get_llm", lambda: (fake_client, "test-model"))
+
+    def ask(message: str, token: str, conversation_id: str = "conv-http"):
+        return client.post(
+            "/agent/chat",
+            headers={"Origin": "https://opendataviz.onrender.com", "X-Session-Token": token},
+            json={
+                "message": message,
+                "conversation_id": conversation_id,
+                "session_token": token,
+            },
+        )
+
+    first = ask("Question confidentielle", "sess_aaaaaaaaaaaaaaaa")
+    assert first.status_code == 200
+
+    # Same browser session: server memory is reused.
+    same = ask("Suivi dans la meme session", "sess_aaaaaaaaaaaaaaaa")
+    assert same.status_code == 200
+    second_call_roles = [m["role"] for m in calls[1]["messages"]]
+    assert second_call_roles == ["system", "user", "assistant", "user"]
+
+    # Different browser session reusing the same conversation id: clean slate.
+    other = ask("Question d'une autre session", "sess_bbbbbbbbbbbbbbbb")
+    assert other.status_code == 200
+    other_contents = "\n".join(
+        str(message.get("content", "")) for message in calls[2]["messages"][1:]
+    )
+    assert "Question confidentielle" not in other_contents
+    assert "Suivi dans la meme session" not in other_contents
+    assert calls[2]["messages"][-1]["content"] == "Question d'une autre session"
+
+    # Invalid session tokens are rejected by request validation.
+    invalid = ask("Bonjour", "x")
+    assert invalid.status_code == 422

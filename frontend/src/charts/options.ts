@@ -94,12 +94,19 @@ export function buildChartOption(spec: ChartSpec, ctx: OptionContext): ChartOpti
   if (forExport) base.title = exportTitle(spec, palette);
   const top = forExport ? 78 : 18;
 
-  if (kind === "line" || kind === "area" || kind === "bar" || kind === "stacked_bar") {
+  if (
+    kind === "line" ||
+    kind === "area" ||
+    kind === "bar" ||
+    kind === "stacked_bar" ||
+    kind === "histogram"
+  ) {
     const labels = spec.labels ?? [];
     const seriesSpecs = spec.series ?? [];
+    const isHistogram = kind === "histogram";
     const horizontal =
       (kind === "bar" || kind === "stacked_bar") && spec.orientation === "horizontal";
-    const isBarLike = kind === "bar" || kind === "stacked_bar";
+    const isBarLike = kind === "bar" || kind === "stacked_bar" || isHistogram;
     const unit = spec.unit ?? spec.y_unit ?? undefined;
     const valueAxis: AnyRecord = {
       ...valueAxisBase(palette, locale),
@@ -133,7 +140,8 @@ export function buildChartOption(spec: ChartSpec, ctx: OptionContext): ChartOpti
         ...common,
         type: "bar",
         stack: kind === "stacked_bar" ? "total" : undefined,
-        barMaxWidth: 46,
+        barMaxWidth: isHistogram ? undefined : 46,
+        barCategoryGap: isHistogram ? "0%" : undefined,
         itemStyle: {
           color,
           borderRadius:
@@ -440,6 +448,136 @@ export function buildChartOption(spec: ChartSpec, ctx: OptionContext): ChartOpti
     };
   }
 
+  if (kind === "pie") {
+    const labels = spec.labels ?? [];
+    const rawValues = spec.series?.[0]?.data ?? [];
+    const unit = spec.unit ?? undefined;
+    const values = labels.map((_, index) => {
+      const value = rawValues[index];
+      return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+    });
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const showLabels = labels.length <= 8;
+    return {
+      ...base,
+      tooltip: {
+        ...tooltipBase(palette),
+        trigger: "item",
+        formatter: (params: AnyRecord) => {
+          const value = Number(params.value ?? 0);
+          const share = total > 0 ? formatNumber((value / total) * 100, locale, 1) : "—";
+          return [
+            `<strong>${escapeHtml(params.name)}</strong>`,
+            `${escapeHtml(formatValue(value, unit, locale))} · ${escapeHtml(share)} %`,
+          ].join("<br/>");
+        },
+      },
+      legend: {
+        show: labels.length > 1,
+        type: "scroll",
+        bottom: 0,
+        textStyle: { color: palette.muted, fontSize: 11 },
+        pageTextStyle: { color: palette.muted },
+        inactiveColor: palette.grid,
+      },
+      series: [
+        {
+          type: "pie",
+          name: spec.series?.[0]?.label ?? spec.title,
+          radius: "62%",
+          center: ["50%", forExport ? "55%" : labels.length > 1 ? "46%" : "50%"],
+          avoidLabelOverlap: true,
+          itemStyle: { borderColor: palette.background, borderWidth: 1.5 },
+          label: {
+            show: showLabels,
+            color: palette.text,
+            fontSize: 11,
+            formatter: "{b}\n{d}%",
+          },
+          labelLine: { show: showLabels, lineStyle: { color: palette.grid } },
+          emphasis: { scale: true, scaleSize: 6 },
+          data: labels.map((label, index) => ({
+            name: label,
+            value: values[index],
+            itemStyle: { color: palette.series[index % palette.series.length] },
+          })),
+        },
+      ],
+    };
+  }
+
+  if (kind === "box") {
+    const boxes = spec.boxes ?? [];
+    const labels = boxes.map((item) => item.label);
+    const unit = spec.unit ?? undefined;
+    const outliers = boxes.flatMap((item, index) =>
+      (item.outliers ?? []).map((value) => [index, value]),
+    );
+    return {
+      ...base,
+      tooltip: {
+        ...tooltipBase(palette),
+        trigger: "item",
+        formatter: (params: AnyRecord) => {
+          const isOutlier = params.seriesType === "scatter";
+          const index = Number(
+            isOutlier && Array.isArray(params.value) ? params.value[0] : params.dataIndex ?? -1,
+          );
+          const item = boxes[index];
+          if (!item) return escapeHtml(params.name ?? "");
+          if (isOutlier) {
+            const raw = Array.isArray(params.value) ? params.value[1] : params.value;
+            const label = locale === "fr" ? "Valeur atypique" : "Outlier";
+            return `<strong>${escapeHtml(item.label)}</strong><br/>${escapeHtml(label)} : ${escapeHtml(
+              formatValue(Number(raw), unit, locale),
+            )}`;
+          }
+          const lines = [
+            `<strong>${escapeHtml(item.label)}</strong>`,
+            `min : ${escapeHtml(formatValue(item.min, unit, locale))}`,
+            `Q1 : ${escapeHtml(formatValue(item.q1, unit, locale))}`,
+            `${locale === "fr" ? "médiane" : "median"} : ${escapeHtml(formatValue(item.median, unit, locale))}`,
+            `Q3 : ${escapeHtml(formatValue(item.q3, unit, locale))}`,
+            `max : ${escapeHtml(formatValue(item.max, unit, locale))}`,
+          ];
+          return lines.join("<br/>");
+        },
+      },
+      grid: { left: 12, right: 20, top, bottom: 28, containLabel: true },
+      xAxis: { ...categoryAxis(palette, labels), axisLabel: { color: palette.muted, interval: 0, rotate: labels.length > 8 ? 30 : 0, hideOverlap: true } },
+      yAxis: {
+        ...valueAxisBase(palette, locale),
+        name: unit ?? "",
+        nameTextStyle: { color: palette.muted, fontSize: 11 },
+        scale: true,
+      },
+      series: [
+        {
+          type: "boxplot",
+          name: spec.title,
+          data: boxes.map((item) => [item.min, item.q1, item.median, item.q3, item.max]),
+          itemStyle: {
+            color: palette.surface,
+            borderColor: palette.series[0],
+            borderWidth: 1.6,
+          },
+          emphasis: { itemStyle: { borderColor: palette.text, borderWidth: 2 } },
+        },
+        ...(outliers.length
+          ? [
+              {
+                type: "scatter",
+                name: spec.title,
+                symbolSize: 7,
+                data: outliers,
+                itemStyle: { color: palette.series[4] ?? palette.series[0] },
+              },
+            ]
+          : []),
+      ],
+    };
+  }
+
   if (kind === "choropleth") {
     const regions = spec.regions ?? [];
     const numeric = regions
@@ -523,7 +661,9 @@ export function isTruncatedAxis(spec: ChartSpec): boolean {
       spec.kind !== "table" &&
       spec.kind !== "treemap" &&
       spec.kind !== "heatmap" &&
-      spec.kind !== "choropleth",
+      spec.kind !== "choropleth" &&
+      spec.kind !== "pie" &&
+      spec.kind !== "box",
   );
 }
 

@@ -58,6 +58,13 @@ DEFAULT_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 8.0
 MAX_RETRY_AFTER_SECONDS = 60.0
 
+# Gemini 3 models think dynamically by default, which adds seconds before the
+# first visible token. A low thinking level keeps tool choice reliable while
+# cutting latency; override with GEMINI_THINKING_LEVEL (off|minimal|low|medium|high).
+GEMINI_THINKING_LEVELS = frozenset({"minimal", "low", "medium", "high"})
+DEFAULT_GEMINI_THINKING_LEVEL = "low"
+_STREAM_END = object()
+
 
 @dataclass(frozen=True)
 class LLMUsage:
@@ -1094,6 +1101,7 @@ class GeminiProvider(LLMProvider):
         max_retries: int = DEFAULT_MAX_RETRIES,
         max_retry_after: float = MAX_RETRY_AFTER_SECONDS,
         sleep: Callable[[float], None] | None = None,
+        thinking_level: str | None = None,
     ) -> None:
         super().__init__(
             model=model,
@@ -1104,6 +1112,9 @@ class GeminiProvider(LLMProvider):
             max_retry_after=max_retry_after,
             sleep=sleep,
         )
+        level = (thinking_level or "").strip().lower()
+        self.thinking_level = level if level in GEMINI_THINKING_LEVELS else None
+        self._thinking_disabled = False
         if client is not None:
             self._client = client
         else:
@@ -1158,6 +1169,15 @@ class GeminiProvider(LLMProvider):
             kwargs["response_schema"] = response_schema
         if system_instruction:
             kwargs["system_instruction"] = system_instruction
+        if self.thinking_level and not self._thinking_disabled:
+            thinking_enum = getattr(
+                types.ThinkingLevel, self.thinking_level.upper(), None
+            )
+            if thinking_enum is not None:
+                kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=thinking_enum,
+                    include_thoughts=False,
+                )
         converted_tools = self._tool_declarations(tools)
         if converted_tools:
             kwargs["tools"] = converted_tools
@@ -1167,6 +1187,27 @@ class GeminiProvider(LLMProvider):
                 )
             )
         return types.GenerateContentConfig(**kwargs), contents
+
+    def _thinking_rejected(self, exc: Exception) -> bool:
+        """True when the model/endpoint refused the thinking configuration."""
+        if not self.thinking_level or self._thinking_disabled:
+            return False
+        if _status_code_of(exc) != 400:
+            return False
+        text = str(exc).lower()
+        return "thinking" in text or "thought" in text
+
+    def _disable_thinking(self) -> None:
+        self._thinking_disabled = True
+        logger.info(
+            json.dumps(
+                {"event": "gemini_thinking_disabled", "model": self.model},
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+
+
 
     @staticmethod
     def _usage_from(response: Any) -> LLMUsage:
@@ -1226,11 +1267,29 @@ class GeminiProvider(LLMProvider):
             timeout=self.timeout,
             response_schema=response_schema,
         )
-        response = self._client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=config,
-        )
+        try:
+            response = self._client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except Exception as exc:
+            if not self._thinking_rejected(exc):
+                raise
+            self._disable_thinking()
+            config, contents = self._config(
+                messages,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=self.timeout,
+                response_schema=response_schema,
+            )
+            response = self._client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
         candidates = getattr(response, "candidates", None) or []
         parts: list[Any] = []
         finish_reason: str | None = None
@@ -1270,10 +1329,36 @@ class GeminiProvider(LLMProvider):
             max_tokens=max_tokens,
             timeout=self.stream_timeout,
         )
-        stream = self._client.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
+        try:
+            iterator = iter(
+                self._client.models.generate_content_stream(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            )
+            first: Any = next(iterator, _STREAM_END)
+        except Exception as exc:
+            if not self._thinking_rejected(exc):
+                raise
+            self._disable_thinking()
+            config, contents = self._config(
+                messages,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=self.stream_timeout,
+            )
+            iterator = iter(
+                self._client.models.generate_content_stream(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            )
+            first = next(iterator, _STREAM_END)
+        chunk_iter = (
+            iterator if first is _STREAM_END else _chain_first(first, iterator)
         )
         content_parts: list[str] = []
         raw_parts: list[Any] = []
@@ -1281,7 +1366,7 @@ class GeminiProvider(LLMProvider):
         usage = LLMUsage()
         finish_reason: str | None = None
 
-        for chunk in stream:
+        for chunk in chunk_iter:
             chunk_usage = getattr(chunk, "usage_metadata", None)
             if chunk_usage is not None:
                 usage = self._usage_from(chunk)
@@ -1328,6 +1413,22 @@ class _ProviderSettings:
     api_key: str
     configured: bool
     missing_env: tuple[str, ...] = ()
+    thinking_level: str | None = None
+
+
+def _env_thinking_level() -> str | None:
+    """Gemini thinking level from env (default low; off/default disables it)."""
+    raw = os.getenv("GEMINI_THINKING_LEVEL", "").strip().lower()
+    if not raw:
+        return DEFAULT_GEMINI_THINKING_LEVEL
+    if raw in ("off", "none", "default", "disabled"):
+        return None
+    return raw if raw in GEMINI_THINKING_LEVELS else DEFAULT_GEMINI_THINKING_LEVEL
+
+
+def _chain_first(first: Any, rest: Iterator[Any]) -> Iterator[Any]:
+    yield first
+    yield from rest
 
 
 def _env_float(name: str, default: float) -> float:
@@ -1384,6 +1485,7 @@ def _provider_settings() -> _ProviderSettings:
             api_key=api_key,
             configured=not missing,
             missing_env=tuple(missing),
+            thinking_level=_env_thinking_level(),
         )
 
     api_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -1414,6 +1516,7 @@ def _build_provider(
     timeout: float,
     stream_timeout: float,
     max_retries: int,
+    thinking_level: str | None = None,
 ) -> LLMProvider:
     if provider == "gemini":
         assert model is not None  # guarded by _provider_settings().configured
@@ -1424,6 +1527,7 @@ def _build_provider(
             timeout=timeout,
             stream_timeout=stream_timeout,
             max_retries=max_retries,
+            thinking_level=thinking_level,
         )
     return GroqProvider(
         api_key=api_key,
@@ -1476,5 +1580,6 @@ def get_llm() -> tuple[LLMProvider, str]:
         timeout,
         stream_timeout,
         max_retries,
+        settings.thinking_level,
     )
     return provider, settings.model or getattr(provider, "model", "")

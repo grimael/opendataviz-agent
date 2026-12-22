@@ -1,7 +1,7 @@
 """Deterministic chart-type recommendation from the shape of the data.
 
 The LLM may pick a chart kind, but the engine also offers a deterministic
-default so a visual request never depends on model taste. Only the twelve
+default so a visual request never depends on model taste. Only the fifteen
 validated kinds are ever returned.
 """
 
@@ -22,6 +22,8 @@ def recommend_chart_kind(
     numeric_pairs: bool = False,
     multi_indicator: bool = False,
     tabular: bool = False,
+    part_to_whole: bool = False,
+    distribution: bool = False,
     ranking: bool = False,
     temporal: bool = False,
     categories: bool = False,
@@ -35,6 +37,8 @@ def recommend_chart_kind(
     * geographic regions -> choropleth;
     * category × category matrix -> heatmap;
     * part-to-whole hierarchy -> treemap;
+    * part-to-whole shares -> pie (camembert);
+    * distribution of a numeric indicator -> histogram;
     * three numeric dimensions -> bubble; two -> scatter;
     * several indicators for one entity -> radar;
     * raw rows -> table;
@@ -49,6 +53,10 @@ def recommend_chart_kind(
         return "heatmap"
     if hierarchy:
         return "treemap"
+    if part_to_whole:
+        return "pie"
+    if distribution:
+        return "histogram"
     if numeric_triples:
         return "bubble"
     if numeric_pairs:
@@ -72,8 +80,9 @@ def recommend_from_arguments(arguments: dict[str, Any]) -> str:
         return "bubble"
     if arguments.get("indicator_x") and arguments.get("indicator_y"):
         return "scatter"
-    if arguments.get("kind") in {"stacked_bar"}:
-        return "stacked_bar"
+    requested = arguments.get("kind")
+    if requested in {"stacked_bar", "pie", "histogram", "box"}:
+        return requested
     countries = arguments.get("countries") or []
     if arguments.get("indicator"):
         if arguments.get("year") is not None and not countries:

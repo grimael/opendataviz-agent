@@ -1,0 +1,67 @@
+services:
+  # Backend API (FastAPI + LangGraph + Gemini + DuckDB)
+  - type: web
+    name: opendataviz-agent-api
+    runtime: docker
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-3.1-flash-lite
+      - key: GEMINI_THINKING_LEVEL
+        value: low
+      - key: ALLOWED_ORIGINS
+        value: https://opendataviz-agent.onrender.com,https://opendataviz-agent-web.onrender.com,https://opendataviz.onrender.com
+      - key: REQUIRE_API_KEY
+        value: "0"
+      - key: AGENT_SITE_ONLY
+        value: "1"
+      - key: TRUST_PROXY_HEADERS
+        value: "1"
+      - key: KEEPALIVE_SELF_PING_SECONDS
+        value: "600"
+      - key: LOG_FORMAT
+        value: json
+
+  # Frontend - site statique Render (CDN global : aucun spin-down, aucune heure
+  # d'instance consommee). Construit avec NEXT_STATIC_EXPORT=1 (next.config.mjs
+  # passe en output: "export") et publie le dossier frontend/out.
+  #
+  # Migration : le sync du blueprint cree ce site statique et met a jour
+  # ALLOWED_ORIGINS de l'API. Le service web Docker historique
+  # `opendataviz-agent-web` (plan free, soumis au spin-down et au quota de
+  # 750 h/mois partage) doit ensuite etre supprime dans le dashboard Render.
+  - type: web
+    name: opendataviz-agent
+    runtime: static
+    rootDir: ./frontend
+    buildCommand: npm ci --legacy-peer-deps --no-audit --no-fund && NEXT_STATIC_EXPORT=1 npm run build
+    staticPublishPath: ./out
+    envVars:
+      - key: NEXT_PUBLIC_API_BASE_URL
+        value: https://opendataviz-agent-api.onrender.com
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()

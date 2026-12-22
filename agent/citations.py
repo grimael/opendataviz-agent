@@ -83,6 +83,17 @@ def citation_keys_from_result(result: object) -> set[str]:
             if isinstance(item, dict) and item.get("source"):
                 keys.add(str(item["source"]))
 
+    external = result.get("external_sources")
+    if isinstance(external, list):
+        for item in external:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            label = str(item.get("label") or "Source externe").strip()
+            keys.add(f"web::{label}::{url}")
+
     if "projections" in result:
         keys.add("projections")
     if "overall_score" in result:
@@ -96,6 +107,13 @@ def citation_keys_from_result(result: object) -> set[str]:
 def build_citations(keys: set[str]) -> list[dict[str, Any]]:
     citations = []
     for key in sorted(keys):
+        if key.startswith("web::"):
+            parts = key.split("::", 2)
+            if len(parts) == 3 and parts[2]:
+                citations.append(
+                    {"label": parts[1], "kind": "web", "url": parts[2]}
+                )
+            continue
         citation = CITATIONS.get(key)
         if citation:
             citations.append(

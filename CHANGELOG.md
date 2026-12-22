@@ -3,6 +3,42 @@
 Toutes les modifications notables de **OpenDataViz Agent** sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet adhère au [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-22 — « Sentinelle »
+
+Version « Sentinelle » : frontend servi en site statique (jamais endormi, hors quota d'heures Render) et garde-veille de l'API documenté et durci.
+
+### Ajouté
+- **Auto keep-alive in-process** (`api/keepalive.py`, activé dans le lifespan FastAPI) : sur Render, `RENDER_EXTERNAL_URL` étant fourni automatiquement, l'API appelle sa propre URL publique `/health/live` toutes les 10 minutes (`KEEPALIVE_SELF_PING_SECONDS`, défaut `600`, `0` désactive ; `KEEPALIVE_PUBLIC_URL` pour un override). Une erreur de ping est journalisée (`keepalive_self_ping_failed`) sans arrêter la boucle. Tests dédiés : `tests/test_keepalive.py`.
+- **Export statique du frontend** (`frontend/next.config.mjs`) : `NEXT_STATIC_EXPORT=1 npm run build` active `output: "export"` et produit `frontend/out/` ; le build Docker/Next.js classique reste inchangé sans cette variable.
+- **Site statique Render** dans `render.yaml` (`opendataviz-agent`, `runtime: static`, `rootDir: ./frontend`, en-têtes de sécurité, `ALLOWED_ORIGINS` mis à jour) : servi par le CDN global, sans spin-down ni consommation d'heures d'instance.
+
+### Modifié
+- **Garde-veille (keep-alive)** : commentaires et documentation mis à jour ; constat que le cron GitHub Actions peut être retardé de plusieurs heures (ETL décalé de 5 à 8 h, keep-alive déclenché une seule fois en plus de deux heures) → un moniteur externe gratuit toutes les 5 minutes sur `/health/live` est recommandé en primaire, le workflow `keep-alive.yml` restant en secours.
+- **Documentation** : `DEPLOY.md` et `README.md` décrivent l'architecture API Docker + frontend statique, le quota Render partagé de 750 h/mois et la procédure de migration depuis l'ancien service web `opendataviz-agent-web`.
+- **Version du service portée à `1.1.1`** (`pyproject.toml`, `api/main.py`, `/v1/meta`).
+
+## [1.1.0] - 2026-12-22 — « Boussole »
+
+Version « Boussole » : un copilote plus rapide, plus complet et plus lisible, avec une documentation vitrine.
+
+### Ajouté
+- **Visualization Engine étendu à 15 types** (`visualization/`, `api/agent_tools.py`, `frontend/`) : `pie` (camembert / donut), `histogram` (distribution par classes, règle de Sturges / √n, 8 classes max) et `box` (boîte à moustache, quantiles interpolés, outliers de Tukey) ; constructeurs, validations strictes, recommandation automatique (`part_to_whole` → `pie`, `distribution` → `histogram`) et mutations conversationnelles (« camembert », « histogramme », « boîte à moustache ») avec régénération depuis l'entrepôt.
+- **Fallback intelligent et numériquement sûr** (`agent/fallback.py`) : en cas d'échec du grounding, les phrases non vérifiées sont retirées et la réponse est reconstruite à partir d'un résumé factuel des résultats d'outils — remplace le refus sec.
+- **Cache d'outils** (`agent/tool_cache.py`) : TTL 90 s, 256 entrées, clé `nom:args`, indexé par version de snapshot ; spec `make_chart` compactée avant envoi au LLM.
+- **Small talk tolérant aux typos** (`agent/smalltalk.py`) : variantes (`slt`, `saluuut`, `bjr`, `cc`, `plop`, `wesh`…), répétitions normalisées, distance d'édition 1 par mot ; détection stricte conservée pour les vraies questions.
+- **Documentation vitrine** : README réécrit (architecture, pipeline, modèle de données, snapshots, copilote, frontend, service applicatif, déploiement), 4 schémas SVG (`docs/assets/diagrams/`) et 6 captures d'écran (`docs/assets/screenshots/`), badges technologiques.
+
+### Modifié
+- **Frontend mobile-first** : mise en page adaptée au mobile, historique en tiroir, graphiques tactiles, composer auto-extensible.
+- **Streaming SSE progressif** : émission des phrases déjà vérifiées en `delta`, événement `replace` en cas de correction, `done.reply` autoritaire ; niveau de réflexion Gemini par défaut `low`.
+- **Réponses prudentes** reformulées en FR/EN (« Je ne peux pas encore confirmer ce chiffre… »).
+- **Documentation** : l'exposé de l'API open data et la capture Swagger sont retirés du README ; les points d'entrée techniques restent dans une annexe repliée.
+- **Version du service portée à `1.1.0`** (`pyproject.toml`, `api/main.py`, `/v1/meta`).
+
+### Performance
+- Latence des tours d'agent réduite (cache d'outils, prompt compact, `thinking low`).
+- Stabilité du redéploiement Render du frontend (retry de build).
+
 ## [1.0.0] - 2026-12-20
 
 Première version de référence figée (**Phases 0 → 10**).

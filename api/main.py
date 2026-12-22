@@ -20,6 +20,7 @@ endpoints/refusals (``api.audit``) and Prometheus-text metrics at ``/metrics``.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import inspect
 import logging
@@ -27,6 +28,7 @@ import os
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +39,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import budget
 from .audit import audit_request
+from .keepalive import resolve_self_ping, self_ping_loop
 from .limiter import GlobalRateLimitMiddleware, limiter
 from .observability import (
     RequestIdFilter,  # noqa: F401 - re-exported for convenience
@@ -60,8 +63,29 @@ configure_logging()
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", "65536") or "65536")
-API_INFO_VERSION = "1.0.0"
+API_INFO_VERSION = "1.1.1"
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Start the in-process self-ping that keeps a free Render instance awake."""
+    keepalive_task: asyncio.Task | None = None
+    target = resolve_self_ping()
+    if target is not None:
+        url, interval = target
+        keepalive_task = asyncio.create_task(self_ping_loop(url, interval))
+        log_event(
+            "keepalive_self_ping_started",
+            {"interval_seconds": interval, "target": url},
+        )
+    try:
+        yield
+    finally:
+        if keepalive_task is not None:
+            keepalive_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await keepalive_task
+
 
 app = FastAPI(
     title="OpenDataViz API",
@@ -75,6 +99,7 @@ app = FastAPI(
         "require one on every request."
     ),
     version=API_INFO_VERSION,
+    lifespan=_lifespan,
 )
 
 app.state.limiter = limiter
@@ -150,6 +175,7 @@ app.add_middleware(
         "Content-Type",
         "X-API-Key",
         "X-Request-ID",
+        "X-Session-Token",
     ],
     expose_headers=[
         "Retry-After",

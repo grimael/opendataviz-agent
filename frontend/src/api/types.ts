@@ -18,6 +18,9 @@ export type ChartKind =
   | "treemap"
   | "radar"
   | "choropleth"
+  | "pie"
+  | "histogram"
+  | "box"
   | "kpi"
   | "table";
 
@@ -61,6 +64,16 @@ export interface ChoroplethRegion {
   value?: number | null;
 }
 
+export interface BoxItem {
+  label: string;
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
+  outliers?: number[];
+}
+
 export interface KpiItem {
   label: string;
   value: number;
@@ -94,6 +107,7 @@ export interface ChartSpec {
   points?: ChartPoint[];
   cells?: HeatmapCell[];
   nodes?: TreemapNode[];
+  boxes?: BoxItem[];
   regions?: ChoroplethRegion[];
   kpis?: KpiItem[];
   columns?: TableColumn[];
@@ -129,6 +143,10 @@ export interface ChatRequest {
   message: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   conversation_id?: string;
+  /** Opaque per-browser-session token isolating server-side memory. */
+  session_token?: string;
+  /** Opt-in progressive SSE: safe sentences stream while the model writes. */
+  progressive?: boolean;
 }
 
 export interface ChatResponse {
@@ -142,6 +160,7 @@ export interface ChatResponse {
 
 export type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "replace"; text: string }
   | { type: "tool"; name: string }
   | { type: "chart"; chart: ChartSpec }
   | { type: "heartbeat" }

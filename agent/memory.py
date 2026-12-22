@@ -6,6 +6,11 @@ of messages per session (oldest turns dropped). Conversations are never
 persisted to disk. For multi-instance deployments a shared store (e.g. Redis)
 will be needed; until then, a client that wants stateless behaviour simply
 omits ``conversation_id`` and sends its own bounded ``history``.
+
+Each session can additionally be scoped by an opaque client session token
+(``scope``): a conversation id reused from another browser session or tab
+never reads the previous session's memory. A new browser session starts from
+an empty store and cannot see earlier work.
 """
 
 from __future__ import annotations
@@ -68,16 +73,18 @@ class SessionStore:
         self.max_content_chars = max(200, int(max_content_chars))
         self._clock = clock
         self._lock = threading.Lock()
-        self._sessions: OrderedDict[str, ConversationSession] = OrderedDict()
+        # Keyed by (scope, session_id) so the same conversation id cannot read
+        # another browser session's memory.
+        self._sessions: OrderedDict[tuple[str, str], ConversationSession] = OrderedDict()
 
     def _prune_locked(self, now: float) -> None:
         expired = [
-            session_id
-            for session_id, session in self._sessions.items()
+            key
+            for key, session in self._sessions.items()
             if now - session.updated_at > self.ttl_seconds
         ]
-        for session_id in expired:
-            self._sessions.pop(session_id, None)
+        for key in expired:
+            self._sessions.pop(key, None)
 
     def _trim_locked(self, messages: list[SessionMessage]) -> None:
         excess = len(messages) - self.max_messages
@@ -89,15 +96,16 @@ class SessionStore:
             excess += 1
         del messages[: min(excess, len(messages))]
 
-    def get(self, session_id: str) -> list[SessionMessage] | None:
+    def get(self, session_id: str, *, scope: str = "") -> list[SessionMessage] | None:
         now = self._clock()
+        key = (scope or "", session_id)
         with self._lock:
             self._prune_locked(now)
-            session = self._sessions.get(session_id)
+            session = self._sessions.get(key)
             if session is None:
                 return None
             session.updated_at = now
-            self._sessions.move_to_end(session_id)
+            self._sessions.move_to_end(key)
             return list(session.messages)
 
     def record_turn(
@@ -107,12 +115,14 @@ class SessionStore:
         assistant_content: str,
         *,
         seed: list[SessionMessage] | None = None,
+        scope: str = "",
     ) -> None:
         """Append user + assistant messages, seeding a new session if needed."""
         now = self._clock()
+        key = (scope or "", session_id)
         with self._lock:
             self._prune_locked(now)
-            session = self._sessions.get(session_id)
+            session = self._sessions.get(key)
             if session is None:
                 messages = list(seed or [])
                 session = ConversationSession(
@@ -121,7 +131,7 @@ class SessionStore:
                     updated_at=now,
                     messages=messages,
                 )
-                self._sessions[session_id] = session
+                self._sessions[key] = session
                 while len(self._sessions) > self.max_sessions:
                     self._sessions.popitem(last=False)
             elif seed:
@@ -135,7 +145,7 @@ class SessionStore:
             )
             self._trim_locked(session.messages)
             session.updated_at = now
-            self._sessions.move_to_end(session_id)
+            self._sessions.move_to_end(key)
 
     def clear(self) -> None:
         with self._lock:

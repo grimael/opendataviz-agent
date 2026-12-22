@@ -22,11 +22,14 @@ from visualization import (
     apply_action,
     build_area_spec,
     build_bar_spec,
+    build_box_spec,
     build_bubble_spec,
     build_choropleth_spec,
     build_heatmap_spec,
+    build_histogram_spec,
     build_kpi_spec,
     build_line_spec,
+    build_pie_spec,
     build_radar_spec,
     build_scatter_spec,
     build_stacked_bar_spec,
@@ -141,15 +144,16 @@ def conn() -> duckdb.DuckDBPyConnection:
 
 
 # ---------------------------------------------------------------------------
-# Spec schema: 12 kinds, strict validation, no JavaScript
+# Spec schema: 15 kinds, strict validation, no JavaScript
 # ---------------------------------------------------------------------------
 
 
-def test_twelve_kinds_are_versioned_and_listed():
-    assert len(SUPPORTED_KINDS) == 12
+def test_fifteen_kinds_are_versioned_and_listed():
+    assert len(SUPPORTED_KINDS) == 15
     assert set(SUPPORTED_KINDS) == {
         "line", "area", "bar", "stacked_bar", "scatter", "bubble",
-        "heatmap", "treemap", "radar", "choropleth", "kpi", "table",
+        "heatmap", "treemap", "radar", "choropleth", "pie", "histogram",
+        "box", "kpi", "table",
     }
     schema = chart_spec_json_schema()
     assert CHART_SPEC_VERSION == "1"
@@ -206,6 +210,24 @@ def sample_specs() -> dict[str, dict]:
             [{"iso3": "GHA", "label": "Ghana", "value": 60.0}],
             title="PIB — carte", source="worldbank", unit="USD",
         ),
+        "pie": build_pie_spec(
+            ["Nigeria", "Ghana"], [160.0, 60.0], series_label="PIB",
+            title="PIB — répartition", source="worldbank", unit="USD",
+        ),
+        "histogram": build_histogram_spec(
+            ["40 – 100", "100 – 160"], [3, 2], series_label="Pays",
+            title="PIB — distribution", source="worldbank", unit="USD",
+        ),
+        "box": build_box_spec(
+            [
+                {"label": "Ghana", "min": 50.0, "q1": 52.0, "median": 54.0, "q3": 56.0, "max": 60.0},
+                {
+                    "label": "Nigeria", "min": 100.0, "q1": 110.0, "median": 120.0,
+                    "q3": 130.0, "max": 160.0, "outliers": [],
+                },
+            ],
+            title="PIB — boîtes à moustache", source="worldbank", unit="USD",
+        ),
         "kpi": build_kpi_spec(
             [{"label": "Ghana", "value": 60.0, "unit": "USD", "year": 2022, "status": "observed"}],
             title="PIB — indicateurs clés", source="worldbank", status="observed",
@@ -218,7 +240,7 @@ def sample_specs() -> dict[str, dict]:
     }
 
 
-def test_all_twelve_kinds_build_and_validate():
+def test_all_fifteen_kinds_build_and_validate():
     specs = sample_specs()
     assert set(specs) == set(SUPPORTED_KINDS)
     for kind, spec in specs.items():
@@ -234,7 +256,8 @@ def test_all_twelve_kinds_build_and_validate():
     "broken",
     [
         {**sample_specs()["line"], "kind": "javascript"},
-        {**sample_specs()["line"], "kind": "pie"},
+        {**sample_specs()["line"], "kind": "donut"},
+        {**sample_specs()["line"], "kind": "box"},
         {**sample_specs()["line"], "script": "alert(1)"},
         {**sample_specs()["line"], "title": "<script>alert(1)</script>"},
         {**sample_specs()["line"], "title": "javascript:alert(1)"},
@@ -273,6 +296,19 @@ def test_all_twelve_kinds_build_and_validate():
         {**sample_specs()["radar"], "labels": ["a", "b"], "series": [{"label": "s", "data": [1, 2]}]},
         {**sample_specs()["choropleth"], "regions": [{"iso3": "gha", "value": 1}]},
         {**sample_specs()["choropleth"], "regions": [{"iso3": "GHA", "value": 1}, {"iso3": "GHA", "value": 2}]},
+        {**sample_specs()["pie"], "series": [{"label": "PIB", "data": [-1.0, 5.0]}]},
+        {**sample_specs()["pie"], "series": [{"label": "PIB", "data": [0.0, 0.0]}]},
+        {
+            **sample_specs()["pie"],
+            "series": [{"label": "A", "data": [1.0, 2.0]}, {"label": "B", "data": [3.0, 4.0]}],
+        },
+        {**sample_specs()["histogram"], "series": [{"label": "Pays", "data": [-1, 2]}]},
+        {**sample_specs()["box"], "boxes": []},
+        {**sample_specs()["box"], "boxes": [{**sample_specs()["box"]["boxes"][0], "q1": 70.0}]},
+        {
+            **sample_specs()["box"],
+            "boxes": [sample_specs()["box"]["boxes"][0], sample_specs()["box"]["boxes"][0]],
+        },
         {**sample_specs()["kpi"], "kpis": []},
         {**sample_specs()["table"], "rows": [{"country": "Ghana"}]},
         {**sample_specs()["table"], "columns": [{"key": "a b", "label": "A"}], "rows": [{"a b": 1}]},
@@ -439,6 +475,8 @@ def test_recommendation_is_deterministic_and_limited_to_valid_kinds():
     assert recommend_chart_kind(geo=True) == "choropleth"
     assert recommend_chart_kind(matrix=True) == "heatmap"
     assert recommend_chart_kind(hierarchy=True) == "treemap"
+    assert recommend_chart_kind(part_to_whole=True) == "pie"
+    assert recommend_chart_kind(distribution=True) == "histogram"
     assert recommend_chart_kind(numeric_triples=True) == "bubble"
     assert recommend_chart_kind(numeric_pairs=True) == "scatter"
     assert recommend_chart_kind(multi_indicator=True) == "radar"
@@ -451,6 +489,8 @@ def test_recommendation_is_deterministic_and_limited_to_valid_kinds():
         {"geo": True},
         {"matrix": True},
         {"hierarchy": True},
+        {"part_to_whole": True},
+        {"distribution": True},
         {"numeric_triples": True},
         {"numeric_pairs": True},
         {"multi_indicator": True},
@@ -465,6 +505,9 @@ def test_recommendation_is_deterministic_and_limited_to_valid_kinds():
     ) == "bubble"
     assert recommend_from_arguments({"indicator": "gdp", "countries": ["Ghana"]}) == "line"
     assert recommend_from_arguments({"indicator": "gdp"}) == "bar"
+    assert recommend_from_arguments({"indicator": "gdp", "kind": "pie"}) == "pie"
+    assert recommend_from_arguments({"indicator": "gdp", "kind": "histogram"}) == "histogram"
+    assert recommend_from_arguments({"indicator": "gdp", "kind": "box"}) == "box"
 
 
 # ---------------------------------------------------------------------------
@@ -477,15 +520,19 @@ def test_mutation_parsing_french_and_english():
     assert parse_mutation("Add Kenya to the chart") == [{"action": "add_country", "country": "Kenya"}]
     assert parse_mutation("retire le Ghana du graphique") == [{"action": "remove_country", "country": "Ghana"}]
     assert parse_mutation("en histogramme") == [
-        {"action": "set_kind", "kind": "bar", "orientation": "vertical"}
+        {"action": "set_kind", "kind": "histogram", "orientation": None}
+    ]
+    assert parse_mutation("en camembert") == [
+        {"action": "set_kind", "kind": "pie", "orientation": None}
+    ]
+    assert parse_mutation("en boîte à moustache") == [
+        {"action": "set_kind", "kind": "box", "orientation": None}
     ]
     assert parse_mutation("en barres horizontales") == [
         {"action": "set_kind", "kind": "bar", "orientation": "horizontal"}
     ]
     assert parse_mutation("en courbe") == [{"action": "set_kind", "kind": "line", "orientation": None}]
     assert parse_mutation("en aire") == [{"action": "set_kind", "kind": "area", "orientation": None}]
-    with pytest.raises(MutationError, match="camembert"):
-        parse_mutation("en camembert")
     scale = parse_mutation("en milliards")
     assert scale[0]["action"] == "scale" and scale[0]["factor"] == 1_000_000_000.0
     assert parse_mutation("in millions")[0]["factor"] == 1_000_000.0
@@ -576,7 +623,7 @@ def test_mutation_rejects_unknown_action_and_invalid_spec():
     with pytest.raises(MutationError):
         apply_action(base, {"action": "destroy"})
     with pytest.raises(MutationError):
-        mutate_chart_spec({**base, "kind": "pie"}, "en histogramme")
+        mutate_chart_spec({**base, "series": []}, "en histogramme")
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +643,9 @@ def test_make_chart_supports_every_kind_with_valid_specs(conn):
         "treemap": dict(indicator="gdp", top_n=3, year=2022),
         "radar": dict(indicator="gdp", top_n=4, year=2022),
         "choropleth": dict(indicator="gdp", year=2022),
+        "pie": dict(indicator="gdp", top_n=5, year=2022),
+        "histogram": dict(indicator="gdp", year=2022),
+        "box": dict(indicator="gdp", countries=["Nigeria", "Ghana", "Kenya"]),
         "kpi": dict(indicator="gdp", top_n=3, year=2022),
         "table": dict(indicator="gdp", top_n=3, year=2022),
     }
@@ -637,8 +687,51 @@ def test_make_chart_auto_recommends_a_kind(conn):
     assert line["chart"]["kind"] == "line"
 
 
+def test_make_chart_pie_histogram_and_box_details(conn):
+    pie = make_chart(conn, kind="pie", indicator="gdp", top_n=5, year=2022)
+    assert "error" not in pie, pie
+    chart = pie["chart"]
+    assert chart["kind"] == "pie"
+    assert len(chart["series"]) == 1
+    assert len(chart["labels"]) == 5
+    assert all(value >= 0 for value in chart["series"][0]["data"] if value is not None)
+    negative = make_chart(conn, kind="pie", indicator="inflation", year=2022)
+    assert "error" in negative
+
+    histogram = make_chart(conn, kind="histogram", indicator="gdp", year=2022)
+    assert "error" not in histogram, histogram
+    hchart = histogram["chart"]
+    assert hchart["kind"] == "histogram"
+    assert len(hchart["series"]) == 1
+    assert sum(hchart["series"][0]["data"]) == 5  # one count per country
+    assert len(hchart["labels"]) == len(hchart["series"][0]["data"])
+
+    box = make_chart(
+        conn, kind="box", indicator="gdp", countries=["Nigeria", "Ghana", "Kenya"]
+    )
+    assert "error" not in box, box
+    bchart = box["chart"]
+    assert bchart["kind"] == "box"
+    assert len(bchart["boxes"]) == 3
+    for item in bchart["boxes"]:
+        assert item["min"] <= item["q1"] <= item["median"] <= item["q3"] <= item["max"]
+    ghana = next(item for item in bchart["boxes"] if item["label"] == "Ghana")
+    assert ghana["min"] == pytest.approx(50.0)
+    assert ghana["median"] == pytest.approx(54.0)
+    assert ghana["max"] == pytest.approx(60.0)
+
+    by_year = make_chart(conn, kind="box", indicator="gdp", top_n=5)
+    assert "error" not in by_year, by_year
+    assert [item["label"] for item in by_year["chart"]["boxes"]] == [
+        "2018", "2019", "2020", "2021", "2022",
+    ]
+    table = chart_to_table(bchart)
+    assert table[0][0] == "label" and "median" in table[0]
+
+
 def test_make_chart_validation_and_business_errors(conn):
-    assert "error" in make_chart(conn, kind="pie", indicator="gdp")
+    assert "error" in make_chart(conn, kind="donut", indicator="gdp")
+    assert "error" in make_chart(conn, kind="pie", indicator="inflation", year=2022)
     assert "error" in make_chart(conn, kind="line", indicator="gdp", countries=["Atlantis"])
     assert "error" in make_chart(conn, kind="bubble", indicator_x="gdp", indicator_y="population")
     assert "error" in make_chart(conn, kind="radar", indicator="gdp", countries=["Ghana", "Kenya"])
@@ -704,9 +797,30 @@ def test_make_chart_conversational_mutations(conn):
     assert "error" in unrecognised
 
 
+def test_make_chart_conversational_mutations_to_new_kinds(conn):
+    base = make_chart(conn, kind="bar", indicator="gdp", top_n=5, year=2022)["chart"]
+    pie = make_chart(conn, base_chart=base, modification="en camembert")
+    assert "error" not in pie, pie
+    assert pie["chart"]["kind"] == "pie"
+    assert len(pie["chart"]["series"]) == 1
+    assert len(pie["chart"]["labels"]) == 5
+    hist = make_chart(conn, base_chart=base, modification="en histogramme")
+    assert "error" not in hist, hist
+    assert hist["chart"]["kind"] == "histogram"
+    assert sum(hist["chart"]["series"][0]["data"]) == 5
+    box = make_chart(conn, base_chart=base, modification="en boîte à moustache")
+    assert "error" not in box, box
+    assert box["chart"]["kind"] == "box"
+    assert len(box["chart"]["boxes"]) == 5
+    # Without indicator provenance a box plot cannot be derived from aggregates.
+    bare = {key: value for key, value in base.items() if key != "indicator"}
+    assert "error" in make_chart(conn, base_chart=bare, modification="en boîte à moustache")
+
+
 def test_agent_tool_schema_exposes_extended_chart_options():
     names = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
-    assert len(names) == 18
+    assert len(names) == 19
+    assert "search_reference" in names
     chart_schema = next(
         schema["function"] for schema in TOOL_SCHEMAS if schema["function"]["name"] == "make_chart"
     )

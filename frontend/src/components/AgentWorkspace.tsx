@@ -6,8 +6,10 @@ import { fetchHealth, type HealthInfo, normalizeChatError, streamChat } from "@/
 import {
   BrandMark,
   IconArrowUpRight,
+  IconClose,
   IconExport,
   IconLayers,
+  IconMenu,
   IconNodes,
   IconPanel,
   IconPlus,
@@ -153,6 +155,7 @@ export function AgentWorkspace() {
   const [healthState, setHealthState] = useState<"loading" | "ok" | "offline">("loading");
   const [studioOpen, setStudioOpen] = useState(true);
   const [studioTab, setStudioTab] = useState<"charts" | "sources">("charts");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -249,7 +252,11 @@ export function AgentWorkspace() {
   const resizeInput = () => {
     const el = inputRef.current;
     if (!el) return;
-    const maxHeight = 144; // Tailwind max-h-36
+    // Tailwind max-h-32 on mobile, max-h-36 from the sm breakpoint.
+    const maxHeight =
+      typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches
+        ? 144
+        : 128;
     el.style.height = "auto";
     el.style.height = `${Math.max(44, Math.min(el.scrollHeight, maxHeight))}px`;
     el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
@@ -260,10 +267,22 @@ export function AgentWorkspace() {
   }, [input]);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [activeConv?.messages, activeTools]);
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Keep the welcome screen at the top; only follow the conversation once
+    // there is at least one message (or while tools are running).
+    const hasConversation = (activeConv?.messages.length ?? 0) > 0 || activeTools.length > 0;
+    el.scrollTop = hasConversation ? el.scrollHeight : 0;
+  }, [activeConv?.messages, activeTools, activeId]);
 
   const createConversation = () => {
     if (isStreaming) abortRef.current?.abort();
@@ -272,6 +291,7 @@ export function AgentWorkspace() {
     setConversations((prev) => [next, ...prev]);
     setActiveId(next.id);
     setInput("");
+    setSidebarOpen(false);
     inputRef.current?.focus();
   };
 
@@ -441,136 +461,191 @@ export function AgentWorkspace() {
     downloadTextFile(analysisText, analysisFileName(activeConv?.title ?? ""));
   };
 
+  const sidebarContent = (onNavigate?: () => void) => (
+    <>
+      <div className="flex h-16 shrink-0 items-center justify-between gap-3 px-4">
+        <div className="group flex min-w-0 items-center gap-3">
+          <span className="rounded-xl shadow-sm">
+            <BrandMark size={34} className="rounded-xl" />
+          </span>
+          <div className="min-w-0 leading-none">
+            <div className="text-[16px] font-bold tracking-tight text-[#0D0F12]">
+              Open<span className="text-[#0047FF]">Data</span>Viz
+            </div>
+            <div className="font-mono-term mt-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#7A818E]">
+              AFRICA INTELLIGENCE
+            </div>
+          </div>
+        </div>
+        {onNavigate ? (
+          <button
+            type="button"
+            onClick={onNavigate}
+            title={locale === "fr" ? "Fermer le menu" : "Close menu"}
+            aria-label={locale === "fr" ? "Fermer le menu" : "Close menu"}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#4A505C] transition-colors hover:bg-black/[0.05] hover:text-[#0D0F12] active:scale-95"
+          >
+            <IconClose />
+          </button>
+        ) : null}
+      </div>
+
+      <div className="px-3 pb-2 pt-1">
+        <button
+          type="button"
+          onClick={() => {
+            createConversation();
+            onNavigate?.();
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0047FF] px-3.5 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-[#0047FF]/25 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/25 active:scale-[0.98]"
+        >
+          <IconPlus />
+          {locale === "fr" ? "Nouvelle analyse" : "New analysis"}
+        </button>
+      </div>
+
+      <div className="font-mono-term px-4 pb-1.5 pt-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7A818E]">
+        {locale === "fr" ? "Historique des sessions" : "Session history"}
+      </div>
+
+      <nav
+        aria-label={locale === "fr" ? "Conversations" : "Conversations"}
+        className="chat-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-2"
+      >
+        {conversations.map((c) => {
+          const active = c.id === activeConv?.id;
+          return (
+            <div
+              key={c.id}
+              onClick={() => {
+                setActiveId(c.id);
+                onNavigate?.();
+              }}
+              className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-150 sm:text-[12.5px] ${
+                active
+                  ? "bg-white font-semibold text-[#0D0F12] shadow-sm ring-1 ring-black/[0.05]"
+                  : "text-[#4A505C] hover:bg-black/[0.04] hover:text-[#0D0F12]"
+              }`}
+            >
+              <span className="truncate">
+                <span
+                  className={`mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${
+                    active ? "bg-[#0047FF]" : "bg-transparent"
+                  }`}
+                />
+                {c.title}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => deleteConversation(c.id, e)}
+                className="rounded-md p-1 text-[#7A818E] opacity-100 transition-all hover:bg-[#C81E1E]/10 hover:text-[#C81E1E] focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                title={locale === "fr" ? "Supprimer" : "Delete"}
+                aria-label={locale === "fr" ? "Supprimer la conversation" : "Delete conversation"}
+              >
+                <IconTrash />
+              </button>
+            </div>
+          );
+        })}
+      </nav>
+
+      {/* SYSTEM STATUS CARD */}
+      <div className="m-3 shrink-0 rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-black/[0.05]">
+        <div className="flex items-center justify-between">
+          <span className="font-mono-term flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#0D0F12]">
+            <IconNodes className="text-[#0047FF]" />
+            LangGraph
+          </span>
+          <span className="font-mono-term inline-flex items-center gap-1.5 rounded-full bg-[#00875A]/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                healthState === "ok"
+                  ? "bg-[#00875A]"
+                  : healthState === "offline"
+                    ? "bg-[#C81E1E]"
+                    : "bg-[#B76E00] animate-blink"
+              }`}
+            />
+            STATEGRAPH
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
+            <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">54</div>
+            <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
+              {locale === "fr" ? "PAYS" : "COUNTRIES"}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
+            <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">124</div>
+            <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
+              {locale === "fr" ? "INDICATEURS" : "INDICATORS"}
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+
   const isEmpty = !activeConv || activeConv.messages.length === 0;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F7F8FA] text-[#0D0F12]">
-      {/* LEFT SIDEBAR */}
-      <aside className="hidden w-[260px] shrink-0 flex-col border-r border-black/[0.06] bg-[#F7F8FA] md:flex">
-        <div className="flex h-16 items-center gap-3 px-4">
-          <div className="group flex min-w-0 items-center gap-3">
-            <span className="rounded-xl shadow-sm">
-              <BrandMark size={34} className="rounded-xl" />
-            </span>
-            <div className="min-w-0 leading-none">
-              <div className="text-[16px] font-bold tracking-tight text-[#0D0F12]">
-                Open<span className="text-[#0047FF]">Data</span>Viz
-              </div>
-              <div className="font-mono-term mt-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#7A818E]">
-                AFRICA INTELLIGENCE
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="px-3 pb-2 pt-1">
-          <button
-            type="button"
-            onClick={createConversation}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0047FF] px-3.5 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-[#0047FF]/25 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/25 active:scale-[0.98]"
-          >
-            <IconPlus />
-            {locale === "fr" ? "Nouvelle analyse" : "New analysis"}
-          </button>
-        </div>
-
-        <div className="font-mono-term px-4 pb-1.5 pt-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7A818E]">
-          {locale === "fr" ? "Historique des sessions" : "Session history"}
-        </div>
-
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-          {conversations.map((c) => {
-            const active = c.id === activeConv?.id;
-            return (
-              <div
-                key={c.id}
-                onClick={() => setActiveId(c.id)}
-                className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[12.5px] transition-all duration-150 ${
-                  active
-                    ? "bg-white font-semibold text-[#0D0F12] shadow-sm ring-1 ring-black/[0.05]"
-                    : "text-[#4A505C] hover:bg-black/[0.04] hover:text-[#0D0F12]"
-                }`}
-              >
-                <span className="truncate">
-                  <span
-                    className={`mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${
-                      active ? "bg-[#0047FF]" : "bg-transparent"
-                    }`}
-                  />
-                  {c.title}
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => deleteConversation(c.id, e)}
-                  className="rounded-md p-1 text-[#7A818E] opacity-0 transition-all hover:bg-[#C81E1E]/10 hover:text-[#C81E1E] group-hover:opacity-100 focus-visible:opacity-100"
-                  title={locale === "fr" ? "Supprimer" : "Delete"}
-                  aria-label={locale === "fr" ? "Supprimer la conversation" : "Delete conversation"}
-                >
-                  <IconTrash />
-                </button>
-              </div>
-            );
-          })}
-        </nav>
-
-        {/* SYSTEM STATUS CARD */}
-        <div className="m-3 rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-black/[0.05]">
-          <div className="flex items-center justify-between">
-            <span className="font-mono-term flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#0D0F12]">
-              <IconNodes className="text-[#0047FF]" />
-              LangGraph
-            </span>
-            <span className="font-mono-term inline-flex items-center gap-1.5 rounded-full bg-[#00875A]/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-[#00875A]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  healthState === "ok"
-                    ? "bg-[#00875A]"
-                    : healthState === "offline"
-                      ? "bg-[#C81E1E]"
-                      : "bg-[#B76E00] animate-blink"
-                }`}
-              />
-              STATEGRAPH
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
-              <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">54</div>
-              <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
-                {locale === "fr" ? "PAYS" : "COUNTRIES"}
-              </div>
-            </div>
-            <div className="rounded-xl bg-[#F4F5F7] px-2.5 py-2">
-              <div className="font-mono-term text-[15px] font-bold text-[#0D0F12]">124</div>
-              <div className="font-mono-term text-[9.5px] uppercase tracking-wider text-[#7A818E]">
-                {locale === "fr" ? "INDICATEURS" : "INDICATORS"}
-              </div>
-            </div>
-          </div>
-        </div>
+    <div className="relative flex h-screen w-full max-w-full overflow-hidden bg-[#F7F8FA] text-[#0D0F12] supports-[height:100dvh]:h-dvh">
+      {/* LEFT SIDEBAR (desktop) */}
+      <aside
+        aria-label={locale === "fr" ? "Conversations et navigation" : "Conversations and navigation"}
+        className="hidden w-[260px] shrink-0 flex-col border-r border-black/[0.06] bg-[#F7F8FA] md:flex"
+      >
+        {sidebarContent()}
       </aside>
 
+      {/* MOBILE HISTORY DRAWER */}
+      {sidebarOpen ? (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="absolute inset-0 bg-[#0D0F12]/40 backdrop-blur-[2px]"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+          <aside
+            id="mobile-sidebar"
+            role="complementary"
+            aria-label={
+              locale === "fr" ? "Conversations et navigation" : "Conversations and navigation"
+            }
+            className="absolute inset-y-0 left-0 flex w-[86vw] max-w-[310px] flex-col border-r border-black/[0.06] bg-[#F7F8FA] shadow-2xl"
+          >
+            {sidebarContent(() => setSidebarOpen(false))}
+          </aside>
+        </div>
+      ) : null}
+
       {/* CENTER CONVERSATION STAGE */}
-      <main className="flex min-w-0 flex-1 flex-col bg-[#F7F8FA]">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#F7F8FA]">
         {/* TOPBAR */}
-        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-black/[0.05] bg-white/80 px-4 backdrop-blur-md sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="md:hidden">
-              <span className="rounded-lg">
-                <BrandMark size={28} className="rounded-lg" />
-              </span>
-            </div>
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-black/[0.05] bg-white/85 px-3 backdrop-blur-md sm:h-16 sm:gap-3 sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={locale === "fr" ? "Ouvrir le menu" : "Open menu"}
+              aria-controls="mobile-sidebar"
+              aria-expanded={sidebarOpen}
+              className="-ml-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#0D0F12] transition-colors hover:bg-black/[0.05] active:scale-95 md:hidden"
+            >
+              <IconMenu size={18} />
+            </button>
             <div className="min-w-0">
-              <div className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0047FF]">
+              <div className="font-mono-term truncate text-[9px] font-semibold uppercase tracking-[0.07em] text-[#0047FF] sm:text-[10px] sm:tracking-[0.08em]">
                 {locale === "fr"
                   ? "AGENT IA · OBSERVATOIRE ÉCONOMIQUE"
                   : "AI AGENT · ECONOMIC OBSERVATORY"}
               </div>
-              <div className="truncate text-[14px] font-bold tracking-[-0.015em] text-[#0D0F12]">
+              <div className="truncate text-[13.5px] font-bold tracking-[-0.015em] text-[#0D0F12] sm:text-[14px]">
                 {activeConv?.title ?? (locale === "fr" ? "Nouvelle analyse" : "New analysis")}
               </div>
             </div>
-            <span className="font-mono-term hidden items-center gap-2 rounded-full bg-[#F4F5F7] px-3 py-1 text-[10.5px] font-medium uppercase tracking-wider text-[#4A505C] sm:inline-flex">
+            <span className="font-mono-term hidden shrink-0 items-center gap-2 rounded-full bg-[#F4F5F7] px-3 py-1 text-[10.5px] font-medium uppercase tracking-wider text-[#4A505C] lg:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
                   healthState === "ok"
@@ -588,7 +663,7 @@ export function AgentWorkspace() {
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Segmented FR / EN toggle */}
             <div className="flex rounded-full bg-[#F4F5F7] p-0.5">
               {(["fr", "en"] as const).map((lang) => (
@@ -596,7 +671,7 @@ export function AgentWorkspace() {
                   key={lang}
                   type="button"
                   onClick={() => setLocale(lang)}
-                  className={`font-mono-term rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider transition-all duration-150 ${
+                  className={`font-mono-term inline-flex min-h-[32px] min-w-[34px] items-center justify-center rounded-full px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider transition-all duration-150 sm:min-h-0 sm:min-w-0 sm:px-2.5 ${
                     locale === lang
                       ? "bg-white text-[#0D0F12] shadow-sm"
                       : "text-[#7A818E] hover:text-[#0D0F12]"
@@ -610,7 +685,7 @@ export function AgentWorkspace() {
             <button
               type="button"
               onClick={() => setStudioOpen((v) => !v)}
-              className={`font-mono-term flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-all duration-150 active:scale-95 ${
+              className={`font-mono-term hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider transition-all duration-150 active:scale-95 xl:flex ${
                 studioOpen
                   ? "border-[#0D0F12] bg-[#0D0F12] text-white shadow-sm"
                   : "border-black/10 bg-white text-[#4A505C] shadow-sm hover:bg-[#F4F5F7] hover:text-[#0D0F12]"
@@ -628,18 +703,18 @@ export function AgentWorkspace() {
         </header>
 
         {/* SCROLLABLE BODY */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto scroll-smooth px-4 py-6 sm:px-6">
+        <div ref={scrollRef} className="chat-scroll flex-1 overflow-y-auto px-3.5 py-5 sm:px-6 sm:py-6">
           <div className="mx-auto max-w-3xl">
             {isEmpty ? (
-              <div className="flex min-h-[calc(100vh-230px)] flex-col justify-center py-6">
-                <div className="font-mono-term mb-4 inline-flex w-fit items-center gap-2 rounded-full bg-[#0047FF]/10 px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
+              <div className="flex min-h-[calc(100dvh-12rem)] flex-col justify-center py-4 sm:py-6">
+                <div className="font-mono-term mb-4 inline-flex w-fit items-center gap-2 rounded-full bg-[#0047FF]/10 px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.07em] text-[#0047FF] sm:text-[10.5px] sm:tracking-[0.08em]">
                   <IconNodes />
                   {locale === "fr"
                     ? "LANGGRAPH · GEMINI · DUCKDB READ-ONLY"
                     : "LANGGRAPH · GEMINI · DUCKDB READ-ONLY"}
                 </div>
 
-                <h1 className="max-w-2xl text-[34px] font-bold leading-[1.05] tracking-[-0.03em] text-[#0D0F12] sm:text-[48px]">
+                <h1 className="max-w-2xl text-[30px] font-bold leading-[1.06] tracking-[-0.03em] text-[#0D0F12] sm:text-[42px] sm:leading-[1.05] lg:text-[48px]">
                   {locale === "fr" ? (
                     <>
                       L&apos;intelligence économique africaine,{" "}
@@ -653,33 +728,33 @@ export function AgentWorkspace() {
                   )}
                 </h1>
 
-                <p className="mt-4 max-w-xl text-[14.5px] leading-[1.6] text-[#4A505C]">
+                <p className="mt-3.5 max-w-xl text-[14px] leading-[1.6] text-[#4A505C] sm:mt-4 sm:text-[14.5px]">
                   {locale === "fr"
                     ? "Interrogez 54 économies et 124 indicateurs vérifiés. L'agent combine SQL sécurisé, moteur analytique déterministe et graphiques interactifs."
                     : "Query 54 economies and 124 verified indicators. The agent combines guarded SQL, deterministic analytics, and interactive charts."}
                 </p>
 
                 {/* Soft suggestion cards */}
-                <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="mt-6 grid w-full grid-cols-1 gap-2.5 sm:mt-8 sm:grid-cols-2 sm:gap-3">
                   {SUGGESTIONS[locale].map((s) => (
                     <button
                       key={s.title}
                       type="button"
                       onClick={() => sendMessage(s.prompt)}
-                      className="group flex flex-col justify-between rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(13,15,18,0.04)] ring-1 ring-black/[0.06] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/[0.05] hover:ring-[#0047FF]/25 active:translate-y-0"
+                      className="group flex flex-col justify-between rounded-2xl bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(13,15,18,0.04)] ring-1 ring-black/[0.06] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/[0.05] hover:ring-[#0047FF]/25 active:translate-y-0 sm:p-4"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-term rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#0047FF]">
+                        <span className="font-mono-term rounded-full bg-[#F4F5F7] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[#0047FF] sm:text-[10px]">
                           {s.code} / {s.tag}
                         </span>
                         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F4F5F7] text-[#7A818E] transition-all duration-200 group-hover:bg-[#0047FF] group-hover:text-white">
                           <IconArrowUpRight size={12} />
                         </span>
                       </div>
-                      <div className="mt-3 text-[15px] font-bold tracking-[-0.015em] text-[#0D0F12]">
+                      <div className="mt-2.5 text-[14px] font-bold tracking-[-0.015em] text-[#0D0F12] sm:mt-3 sm:text-[15px]">
                         {s.title}
                       </div>
-                      <div className="mt-1 line-clamp-2 text-[12.5px] leading-[1.5] text-[#4A505C]">
+                      <div className="mt-1 line-clamp-2 text-[12px] leading-[1.5] text-[#4A505C] sm:text-[12.5px]">
                         {s.prompt}
                       </div>
                     </button>
@@ -687,7 +762,7 @@ export function AgentWorkspace() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-7 pb-4">
+              <div className="space-y-6 pb-4 sm:space-y-7">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                   <span className="font-mono-term text-[10px] font-semibold uppercase tracking-[0.06em] text-[#7A818E]">
                     {locale === "fr"
@@ -728,26 +803,29 @@ export function AgentWorkspace() {
                     className={msg.role === "user" ? "flex flex-col items-end" : "flex justify-start"}
                   >
                     {msg.role === "user" ? (
-                      <div className="group flex max-w-[85%] flex-col items-end gap-1">
-                        <div className="whitespace-pre-wrap rounded-3xl rounded-br-lg bg-[#0047FF] px-4 py-2.5 text-[14px] font-medium leading-[1.55] text-white shadow-sm shadow-[#0047FF]/20">
+                      <div className="group flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[82%]">
+                        <div className="whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-[#0047FF] px-4 py-2.5 text-[15px] font-medium leading-[1.5] text-white shadow-sm shadow-[#0047FF]/20 sm:rounded-3xl sm:rounded-br-lg sm:text-[14px] sm:leading-[1.55]">
                           {msg.content}
                         </div>
                         <CopyButton
                           text={msg.content}
                           title={locale === "fr" ? "Copier le message" : "Copy message"}
                           copiedTitle={locale === "fr" ? "Message copié" : "Message copied"}
-                          className="opacity-50 group-hover:opacity-100"
+                          className="opacity-70 sm:opacity-50 sm:group-hover:opacity-100"
                         />
                       </div>
                     ) : (
                       <div className="group flex w-full gap-3">
-                        <div className="mt-0.5 shrink-0">
+                        <div className="mt-0.5 hidden shrink-0 sm:block">
                           <span className="block rounded-xl shadow-sm">
                             <BrandMark size={28} className="rounded-xl" />
                           </span>
                         </div>
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#4A505C]">
+                            <span className="block shrink-0 rounded-lg shadow-sm sm:hidden">
+                              <BrandMark size={22} className="rounded-lg" />
+                            </span>
                             <span className="font-bold tracking-tight text-[#0D0F12]">
                               Open<span className="text-[#0047FF]">Data</span>Viz Agent
                             </span>
@@ -828,7 +906,7 @@ export function AgentWorkspace() {
                                 text={msg.content}
                                 title={locale === "fr" ? "Copier la réponse" : "Copy answer"}
                                 copiedTitle={locale === "fr" ? "Réponse copiée" : "Answer copied"}
-                                className="opacity-60 group-hover:opacity-100"
+                                className="opacity-70 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                               />
                               <button
                                 type="button"
@@ -851,7 +929,7 @@ export function AgentWorkspace() {
                                     ? "Télécharger la réponse en texte"
                                     : "Download answer as text"
                                 }
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#5F6673] opacity-60 transition-all duration-150 hover:bg-black/[0.06] hover:text-[#0D0F12] group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF]/50 active:scale-90"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#5F6673] opacity-70 transition-all duration-150 hover:bg-black/[0.06] hover:text-[#0D0F12] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF]/50 active:scale-90 md:opacity-0 md:group-hover:opacity-100"
                               >
                                 <IconExport size={14} />
                               </button>
@@ -875,22 +953,23 @@ export function AgentWorkspace() {
           </div>
         </div>
 
-        {/* FLOATING COMMAND COMPOSER */}
-        <div className="shrink-0 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-transparent px-4 pb-4 pt-2 sm:px-6">
+        {/* COMMAND COMPOSER (docked above the mobile safe area) */}
+        <div className="shrink-0 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-transparent px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4">
           <div className="mx-auto max-w-3xl">
-            <div className="flex items-end gap-2 rounded-[26px] bg-white p-1.5 pl-4 shadow-[0_8px_30px_rgba(13,15,18,0.08)] ring-1 ring-black/[0.08] transition-all duration-200 focus-within:ring-2 focus-within:ring-[#0047FF]/35 focus-within:shadow-[0_10px_36px_rgba(0,71,255,0.10)]">
+            <div className="flex items-end gap-1.5 rounded-[22px] bg-white p-1.5 pl-3.5 shadow-[0_8px_30px_rgba(13,15,18,0.08)] ring-1 ring-black/[0.08] transition-all duration-200 focus-within:ring-2 focus-within:ring-[#0047FF]/35 focus-within:shadow-[0_10px_36px_rgba(0,71,255,0.10)] sm:gap-2 sm:rounded-[26px] sm:pl-4">
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 rows={1}
+                aria-label={locale === "fr" ? "Votre question" : "Your question"}
                 placeholder={
                   locale === "fr"
-                    ? "Posez une question économique, demandez une comparaison ou un graphique..."
-                    : "Ask an economic question, request a comparison or chart..."
+                    ? "Posez une question sur les données…"
+                    : "Ask a question about the data…"
                 }
-                className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-hidden bg-transparent py-2.5 text-[14px] leading-[1.5] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none"
+                className="max-h-32 min-h-[44px] flex-1 resize-none overflow-y-hidden bg-transparent py-2.5 text-[16px] leading-[1.45] text-[#0D0F12] placeholder:text-[#7A818E] focus:outline-none sm:max-h-36 sm:text-[14px] sm:leading-[1.5]"
               />
               {isStreaming ? (
                 <button
@@ -898,7 +977,7 @@ export function AgentWorkspace() {
                   onClick={() => abortRef.current?.abort()}
                   title={locale === "fr" ? "Arrêter" : "Stop"}
                   aria-label={locale === "fr" ? "Arrêter la génération" : "Stop generation"}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#C81E1E] text-white shadow-sm transition-all duration-150 hover:bg-[#a61818] active:scale-95"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#C81E1E] text-white shadow-sm transition-all duration-150 hover:bg-[#a61818] active:scale-95 sm:h-10 sm:w-10"
                 >
                   <IconStop />
                 </button>
@@ -909,19 +988,19 @@ export function AgentWorkspace() {
                   disabled={!input.trim()}
                   title={locale === "fr" ? "Envoyer" : "Send"}
                   aria-label={locale === "fr" ? "Envoyer le message" : "Send message"}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white shadow-sm shadow-[#0047FF]/30 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/30 active:scale-95 disabled:cursor-not-allowed disabled:bg-[#C9CED6] disabled:shadow-none"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white shadow-sm shadow-[#0047FF]/30 transition-all duration-150 hover:bg-[#0039CC] hover:shadow-md hover:shadow-[#0047FF]/30 active:scale-95 disabled:cursor-not-allowed disabled:bg-[#C9CED6] disabled:shadow-none sm:h-10 sm:w-10"
                 >
                   <IconSend />
                 </button>
               )}
             </div>
-            <div className="font-mono-term mt-2 flex items-center justify-between px-2 text-[10px] uppercase tracking-[0.04em] text-[#7A818E]">
-              <span>
+            <div className="font-mono-term mt-1.5 flex items-center justify-between gap-3 px-2 text-[9px] uppercase tracking-[0.04em] text-[#7A818E] sm:mt-2 sm:text-[10px]">
+              <span className="truncate">
                 {locale === "fr"
                   ? "OBSERVÉ · IMPUTÉ · PROJETÉ — SQL LECTURE SEULE"
                   : "OBSERVED · IMPUTED · PROJECTED — READ-ONLY SQL"}
               </span>
-              <span className="hidden sm:inline">
+              <span className="hidden shrink-0 sm:inline">
                 {locale === "fr" ? "ENTRÉE POUR ENVOYER" : "ENTER TO SEND"}
               </span>
             </div>

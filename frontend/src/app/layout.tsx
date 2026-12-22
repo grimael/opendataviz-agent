@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -20,6 +20,13 @@ export const metadata: Metadata = {
   title: "OpenDataViz Agent — Africa Intelligence Terminal",
   description:
     "Copilote d'intelligence économique africaine propulsé par LangGraph, Gemini et DuckDB.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F7F8FA",
 };
 
 export default function RootLayout({

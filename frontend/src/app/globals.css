@@ -37,7 +37,16 @@ body {
   font-family: var(--font-sans), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
   overflow: hidden;
+}
+
+/* Mobile-friendly chat scroller: momentum scrolling without chaining to the page. */
+.chat-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .font-mono-term {

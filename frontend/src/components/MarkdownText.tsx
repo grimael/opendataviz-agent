@@ -36,7 +36,7 @@ export function MarkdownText({ content }: { content: string }) {
     blocks.push(
       <ul key={key} className="my-2.5 space-y-1.5 pl-4">
         {listItems.map((item, i) => (
-          <li key={i} className="relative pl-1 text-[14px] leading-[1.66] text-[#2A2F38]">
+          <li key={i} className="relative break-words pl-1 text-[14.5px] leading-[1.66] text-[#2A2F38] sm:text-[14px]">
             <span className="absolute -left-3.5 top-[0.65em] h-1.5 w-1.5 rounded-full bg-[#0047FF]" />
             {renderInline(item)}
           </li>
@@ -68,7 +68,7 @@ export function MarkdownText({ content }: { content: string }) {
       flushList(`list-${idx}`);
       const txt = line.replace(/^#+\s+/, "");
       blocks.push(
-        <h3 key={idx} className="mt-4 mb-1.5 text-[17px] font-bold tracking-[-0.02em] text-[#0D0F12]">
+        <h3 key={idx} className="mt-4 mb-1.5 break-words text-[16.5px] font-bold tracking-[-0.02em] text-[#0D0F12] sm:text-[17px]">
           {renderInline(txt)}
         </h3>,
       );
@@ -80,7 +80,7 @@ export function MarkdownText({ content }: { content: string }) {
     }
     flushList(`list-${idx}`);
     blocks.push(
-      <p key={idx} className="my-2 text-[14px] leading-[1.68] text-[#2A2F38]">
+      <p key={idx} className="my-2 break-words text-[14.5px] leading-[1.68] text-[#2A2F38] sm:text-[14px]">
         {renderInline(line)}
       </p>,
     );

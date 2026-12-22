@@ -23,6 +23,9 @@ const KIND_KEYS: Record<ChartKind, TranslationKey> = {
   treemap: "kind.treemap",
   radar: "kind.radar",
   choropleth: "kind.choropleth",
+  pie: "kind.pie",
+  histogram: "kind.histogram",
+  box: "kind.box",
   kpi: "kind.kpi",
   table: "kind.table",
 };

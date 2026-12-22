@@ -27,8 +27,23 @@ _KIND_PATTERNS: tuple[tuple[re.Pattern[str], str, str | None], ...] = (
     (re.compile(r"\b(?:barres?\s+horizontales?|horizontal\s+bars?)\b"), "bar", "horizontal"),
     (re.compile(r"\b(?:carte\s+de\s+chaleur|heatmap|matrice)\b"), "heatmap", None),
     (re.compile(r"\b(?:choropl[eè]the|choropleth)\b"), "choropleth", None),
-    (re.compile(r"\b(?:camembert|pie\s*chart|\bpie\b)\b"), "pie", None),
-    (re.compile(r"\b(?:histogramme|barres?|bar\s*chart|\bbars?\b)\b"), "bar", "vertical"),
+    (
+        re.compile(
+            r"\b(?:camembert|diagramme\s+circulaire|pie\s*chart|donut|doughnut|\bpie\b)\b"
+        ),
+        "pie",
+        None,
+    ),
+    (
+        re.compile(
+            r"\b(?:bo[iî]tes?\s+[àa]\s+moustaches?|boites?\s+a\s+moustaches?|"
+            r"box\s*-?\s*plot|boxplot|moustaches?)\b"
+        ),
+        "box",
+        None,
+    ),
+    (re.compile(r"\b(?:histogrammes?|histogram)\b"), "histogram", None),
+    (re.compile(r"\b(?:barres?|bar\s*chart|\bbars?\b)\b"), "bar", "vertical"),
     (re.compile(r"\b(?:empil[eé]e?s?|stacked(?:\s+bar)?)\b"), "stacked_bar", None),
     (re.compile(r"\b(?:courbe|ligne|line\s*chart|\bline\b)\b"), "line", None),
     (re.compile(r"\b(?:aire|area\s*chart|\barea\b)\b"), "area", None),
@@ -113,11 +128,6 @@ def parse_mutation(instruction: str) -> list[dict[str, Any]]:
     found_kind = _find_kind(lowered)
     if found_kind:
         kind, orientation = found_kind
-        if kind == "pie":
-            raise MutationError(
-                "Le type « camembert » n'est pas pris en charge par la spécification "
-                "validée ; utilisez bar, stacked_bar, treemap ou radar."
-            )
         actions.append({"action": "set_kind", "kind": kind, "orientation": orientation})
     elif re.search(r"\b(?:horizontal(?:ement)?|en\s+barres\s+horizontales)\b", lowered):
         if not actions:
@@ -165,13 +175,15 @@ def _scale_spec(spec: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
     divisor = factor
     locale = spec.get("locale") or "fr"
     unit_key: str | None = None
-    current_unit = spec.get("unit" if kind in {"line", "area", "bar", "stacked_bar", "radar"} else "y_unit")
+    current_unit = spec.get(
+        "unit" if kind in {"line", "area", "bar", "stacked_bar", "radar", "pie"} else "y_unit"
+    )
     if isinstance(current_unit, str) and current_unit.strip() == "%":
         raise MutationError(
             "La mise à l'échelle n'est pas pertinente pour des valeurs en pourcentage."
         )
 
-    if kind in {"line", "area", "bar", "stacked_bar", "radar"}:
+    if kind in {"line", "area", "bar", "stacked_bar", "radar", "pie"}:
         series = [dict(item) for item in spec.get("series", [])]
         for item in series:
             item["data"] = [
@@ -206,11 +218,24 @@ def _scale_spec(spec: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
 
 
 def _apply_kind(spec: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
-    spec["kind"] = action["kind"]
+    kind = action["kind"]
+    previous = spec.get("kind")
+    if kind == "box" and previous != "box":
+        raise MutationError(
+            "Le passage en boîte à moustache nécessite de régénérer le graphique "
+            "avec make_chart (kind='box') : les statistiques de distribution ne "
+            "peuvent pas être déduites d'un graphique agrégé."
+        )
+    if kind == "pie" and previous != "pie" and len(spec.get("series") or []) > 1:
+        raise MutationError(
+            "Un camembert n'accepte qu'une seule série : régénère le graphique avec "
+            "make_chart (kind='pie') pour un pays ou un indicateur précis."
+        )
+    spec["kind"] = kind
     orientation = action.get("orientation")
     if orientation is not None:
         spec["orientation"] = orientation
-    elif "orientation" in spec and action["kind"] not in {"bar", "stacked_bar"}:
+    elif "orientation" in spec and kind not in {"bar", "stacked_bar"}:
         spec.pop("orientation", None)
     return spec
 

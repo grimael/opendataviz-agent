@@ -121,6 +121,9 @@ const fr = {
   "kind.treemap": "Treemap",
   "kind.radar": "Radar",
   "kind.choropleth": "Carte choroplèthe",
+  "kind.pie": "Camembert",
+  "kind.histogram": "Histogramme",
+  "kind.box": "Boîte à moustache",
   "kind.kpi": "Indicateurs clés",
   "kind.table": "Tableau",
 
@@ -282,6 +285,9 @@ const en: Record<TranslationKey, string> = {
   "kind.treemap": "Treemap",
   "kind.radar": "Radar",
   "kind.choropleth": "Choropleth map",
+  "kind.pie": "Pie chart",
+  "kind.histogram": "Histogram",
+  "kind.box": "Box plot",
   "kind.kpi": "Key figures",
   "kind.table": "Table",
 

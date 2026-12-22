@@ -43,7 +43,7 @@ agent/           Service conversationnel : orchestration, langue FR/EN, mémoire
                  bornée, suivi, clarification, validation des chiffres/outils
 semantic/        Couche sémantique (alias, catalogue, résolution pays/indicateurs)
 analytics/       Analytics Engine déterministe (formules, scores, métadonnées)
-visualization/   Visualization Engine : specs JSON validées (12 types), palettes
+visualization/   Visualization Engine : specs JSON validées (15 types), palettes
                  accessibles, formats, export CSV, recommandation, mutations
 api/             FastAPI : routes v1, agent, outils, garde-fou SQL, RAG
 api/routes/      agent.py (chat + SSE), copilot.py, countries.py, exports.py...
@@ -311,7 +311,7 @@ L'agent expose **19 outils** au modèle, répartis en quatre familles :
 |---|---|
 | Exploration | `list_indicators`, `list_countries`, `get_country_profile`, `get_indicator_timeseries`, `get_indicator_ranking`, `compare_countries`, `get_projections` |
 | Analyse | `get_indicator_growth`, `get_regional_aggregate`, `get_correlation`, `get_outliers`, `get_top_movers`, `get_coverage`, `get_country_intelligence`, `get_data_quality` |
-| Production | `make_chart` (12 types validés : line, area, bar verticale/horizontale, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, kpi, table ; `auto` pour recommandation ; `base_chart` + `modification` pour muter une spec) |
+| Production | `make_chart` (15 types validés : line, area, bar verticale/horizontale, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, pie, histogram, box, kpi, table ; `auto` pour recommandation ; `base_chart` + `modification` pour muter une spec) |
 | Connaissance | `search_documentation` (BM25 sur la documentation), `search_reference` (contexte encyclopédique externe Wikipédia FR/EN, sans clé, cache TTL/LRU, timeout court), `run_sql` (SELECT/WITH en lecture seule) |
 
 Garde-fous :
@@ -353,9 +353,9 @@ Garde-fous :
   `web::<label>::<url>` (kind `web`). En cas d'échec réseau, l'outil renvoie
   `reference_unavailable` et l'agent indique honnêtement qu'il ne peut pas
   vérifier le point.
-- **Visualization Engine** (`visualization/`) : 12 types de graphiques
+- **Visualization Engine** (`visualization/`) : 15 types de graphiques
   (`line`, `area`, `bar`, `stacked_bar`, `scatter`, `bubble`, `heatmap`,
-  `treemap`, `radar`, `choropleth`, `kpi`, `table`) décrits par une spec JSON
+  `treemap`, `radar`, `choropleth`, `pie`, `histogram`, `box`, `kpi`, `table`) décrits par une spec JSON
   versionnée (`schema_version: "1"`) validée strictement côté serveur (champs
   inconnus refusés, données non vides et séries alignées, unités portées par la
   spec, statut `observed`/`imputed`/`mixed`/`projected_reliable`, aucune chaîne
@@ -437,9 +437,9 @@ seule l'API est appelée (`/health`, `/agent/chat/stream` en SSE).
 - **Zone d'écriture dynamique** : la zone de saisie s'agrandit automatiquement
   avec le texte (jusqu'à 144 px, puis défilement interne) et revient à sa
   taille initiale après envoi.
-- **Visualisation** : rendu des 12 types de la spec validée v1 (`line`, `area`,
+- **Visualisation** : rendu des 15 types de la spec validée v1 (`line`, `area`,
   `bar` verticale/horizontale, `stacked_bar`, `scatter`, `bubble`, `heatmap`,
-  `treemap`, `radar`, `choropleth`, `kpi`, `table`) à partir du seul JSON
+  `treemap`, `radar`, `choropleth`, `pie`, `histogram`, `box`, `kpi`, `table`) à partir du seul JSON
   validé, sans évaluer de code. `choropleth` utilise ECharts + GeoJSON Afrique
   embarqué. Plein écran, badges de statut des données
   (observé/imputé/projeté, axe tronqué assumé, séries incomplètes).

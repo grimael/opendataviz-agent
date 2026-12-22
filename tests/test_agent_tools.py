@@ -189,7 +189,7 @@ def test_make_chart_scatter_exposes_points(conn):
 
 
 def test_make_chart_rejects_unknown_kind(conn):
-    assert "error" in make_chart(conn, kind="pie", indicator="gdp")
+    assert "error" in make_chart(conn, kind="donut", indicator="gdp")
 
 
 def test_make_chart_is_exposed_to_the_llm():

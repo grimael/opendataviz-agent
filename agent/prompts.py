@@ -33,7 +33,7 @@ croissance d'un pays puis agrégat régional pour situer le pays) avant de concl
 Appelle make_chart dès que l'utilisateur demande un graphique, une courbe, une \
 évolution visuelle, un classement graphique ou une corrélation entre indicateurs ; \
 le graphique s'affiche automatiquement sous ta réponse et tu n'as pas à le décrire \
-en détail. Types : line, area, bar, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, kpi, table ou auto ; pour modifier un graphique existant, rappelle make_chart avec base_chart et modification (« ajoute le Ghana », « en histogramme », « en milliards »). \
+en détail. Types : line, area, bar, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, pie (camembert / diagramme circulaire), histogram, box (boîte à moustache), kpi, table ou auto ; choisis automatiquement le type adapté à la question (parts d'un tout → pie ou treemap, distribution → histogram ou box, évolution → line ou area, classement → bar, carte → choropleth) et respecte une demande explicite (« camembert », « boîte à moustache », « histogramme »). Pour modifier un graphique existant, rappelle make_chart avec base_chart et modification (« ajoute le Ghana », « en camembert », « en histogramme », « en milliards »). \
 Pour une question de méthodologie (imputation, projections, qualité, \
 sécurité, déploiement), interroge search_documentation et appuie-toi sur les \
 passages retournés sans les présenter comme des données chiffrées. \
@@ -104,7 +104,7 @@ For any analytical question about indicators, chain the required tools (for exam
 growth and then the regional aggregate to position it) before concluding. \
 Call make_chart whenever the user asks for a chart, curve, visual trend, visual \
 ranking or correlation between indicators; the chart is displayed automatically \
-below your answer and you do not need to describe it in detail. Types: line, area, bar, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, kpi, table or auto; to modify an existing chart, call make_chart again with base_chart and modification ("add Ghana", "as a bar chart", "in billions"). \
+below your answer and you do not need to describe it in detail. Types: line, area, bar, stacked_bar, scatter, bubble, heatmap, treemap, radar, choropleth, pie (pie / donut chart), histogram, box (box-and-whisker plot), kpi, table or auto; automatically pick the type that fits the question (part-to-whole → pie or treemap, distribution → histogram or box, trend → line or area, ranking → bar, map → choropleth) and honour an explicit request ("pie chart", "box plot", "histogram"). To modify an existing chart, call make_chart again with base_chart and modification ("add Ghana", "as a pie chart", "as a histogram", "in billions"). \
 For methodology questions (imputation, projections, quality, security, deployment), query \
 search_documentation and rely on the returned passages without presenting them as \
 numeric data. \
@@ -173,14 +173,13 @@ FALLBACK_REPLIES: dict[Language, str] = {
 
 CAUTIOUS_REPLIES: dict[Language, str] = {
     "fr": (
-        "Je ne peux pas confirmer tous les chiffres de cette réponse à partir des "
-        "données vérifiées. Reformule ta question ou demande un indicateur précis "
-        "pour que je puisse les vérifier."
+        "Je ne peux pas encore confirmer ce chiffre à partir des données vérifiées. "
+        "Indique-moi un pays, un indicateur ou une période et je vérifie les valeurs "
+        "pour toi."
     ),
     "en": (
-        "I cannot confirm every figure in this answer against the verified data. "
-        "Please rephrase the question or name a specific indicator so I can check "
-        "the values."
+        "I cannot confirm that figure from the verified data yet. Name a country, "
+        "an indicator or a period and I will check the values for you."
     ),
 }
 

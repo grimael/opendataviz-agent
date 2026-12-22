@@ -5,7 +5,15 @@ type Cell = string | number | null;
 /** Tabular view of any validated chart spec (mirrors visualization/export.py). */
 export function chartToTable(spec: ChartSpec): { headers: string[]; rows: Cell[][] } {
   const kind = spec.kind;
-  if (kind === "line" || kind === "area" || kind === "bar" || kind === "stacked_bar" || kind === "radar") {
+  if (
+    kind === "line" ||
+    kind === "area" ||
+    kind === "bar" ||
+    kind === "stacked_bar" ||
+    kind === "radar" ||
+    kind === "pie" ||
+    kind === "histogram"
+  ) {
     const labels = spec.labels ?? [];
     const series = spec.series ?? [];
     return {
@@ -38,6 +46,20 @@ export function chartToTable(spec: ChartSpec): { headers: string[]; rows: Cell[]
     return {
       headers: ["label", "value"],
       rows: (spec.nodes ?? []).map((node) => [node.label, node.value]),
+    };
+  }
+  if (kind === "box") {
+    return {
+      headers: ["label", "min", "q1", "median", "q3", "max", "outliers"],
+      rows: (spec.boxes ?? []).map((item) => [
+        item.label,
+        item.min,
+        item.q1,
+        item.median,
+        item.q3,
+        item.max,
+        (item.outliers ?? []).length ? (item.outliers ?? []).join(" ") : null,
+      ]),
     };
   }
   if (kind === "choropleth") {

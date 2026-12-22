@@ -18,6 +18,9 @@ export type ChartKind =
   | "treemap"
   | "radar"
   | "choropleth"
+  | "pie"
+  | "histogram"
+  | "box"
   | "kpi"
   | "table";
 
@@ -61,6 +64,16 @@ export interface ChoroplethRegion {
   value?: number | null;
 }
 
+export interface BoxItem {
+  label: string;
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
+  outliers?: number[];
+}
+
 export interface KpiItem {
   label: string;
   value: number;
@@ -94,6 +107,7 @@ export interface ChartSpec {
   points?: ChartPoint[];
   cells?: HeatmapCell[];
   nodes?: TreemapNode[];
+  boxes?: BoxItem[];
   regions?: ChoroplethRegion[];
   kpis?: KpiItem[];
   columns?: TableColumn[];

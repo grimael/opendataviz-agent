@@ -50,7 +50,11 @@ _PRESENTATION_RE = re.compile(
 )
 
 _GREETINGS = frozenset(
-    {"bonjour", "bonsoir", "salut", "coucou", "hello", "hi", "hey", "yo", "hola"}
+    {
+        "bonjour", "bonsoir", "salut", "coucou", "hello", "hi", "hey", "yo", "hola",
+        "slt", "salu", "saluer", "bjr", "bsr", "cc", "plop", "yop", "wesh", "howdy",
+        "greetings", "bonjours", "bonsoirs", "saluts", "coucous",
+    }
 )
 _THANKS = frozenset({"merci", "thanks", "thank", "thx"})
 _FAREWELLS = frozenset({"bye", "goodbye", "revoir", "bientot"})
@@ -67,6 +71,9 @@ _ADDRESS_AND_POLITE = frozenset(
         "see", "soon", "take", "care", "a", "plus", "bonne", "journee",
         "soiree", "au", "beaucoup", "s", "il", "te", "plait", "stp", "svp",
         "et", "toi", "aussi", "egalement", "non", "oui", "ok", "okay",
+        "quoi", "de", "neuf", "nouveau", "nouvelle", "news", "up", "whats",
+        "bonne", "bon", "jour", "soir", "matin", "soiree",
+        "matinee", "journee", "welcome", "bienvenue",
     }
 )
 _ALLOWED = _GREETINGS | _THANKS | _FAREWELLS | _ADDRESS_AND_POLITE
@@ -90,6 +97,14 @@ _PHRASES = (
     "a bientot",
     "see you",
     "take care",
+    "quoi de neuf",
+    "what s up",
+    "whats up",
+    "good day",
+    "bonjour a tous",
+    "salut a tous",
+    "bonjour tout le monde",
+    "salut tout le monde",
 )
 
 _REPLIES: dict[Language, dict[SmallTalkKind, str]] = {
@@ -146,7 +161,43 @@ def _normalise(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text or "")
     ascii_text = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     lowered = ascii_text.lower().replace("\u2019", " ").replace("'", " ")
+    # Collapse exaggerated repetitions ("saluuut", "bonjouuur") while keeping
+    # legitimate double letters ("hello", "coucou").
+    lowered = re.sub(r"([a-z])\1{2,}", r"\1", lowered)
     return re.sub(r"[^a-z0-9]+", " ", lowered).strip()
+
+
+def _within_one_edit(left: str, right: str) -> bool:
+    """True when *left* and *right* differ by at most one edit."""
+    if left == right:
+        return True
+    if abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right)) <= 1
+    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
+    index = 0
+    skipped = False
+    for char in longer:
+        if index < len(shorter) and char == shorter[index]:
+            index += 1
+        elif skipped:
+            return False
+        else:
+            skipped = True
+    return True
+
+
+def _fuzzy_greeting(word: str) -> str | None:
+    """Map a likely greeting typo ("salu", "bonjor", "helo") to a greeting."""
+    if word in _GREETINGS:
+        return word
+    if len(word) < 4:
+        return None
+    for greeting in _GREETINGS:
+        if abs(len(greeting) - len(word)) <= 1 and _within_one_edit(word, greeting):
+            return greeting
+    return None
 
 
 def classify_small_talk(message: str) -> SmallTalkKind | None:
@@ -157,6 +208,19 @@ def classify_small_talk(message: str) -> SmallTalkKind | None:
     if _PRESENTATION_RE.match(norm):
         return "capabilities"
     words = norm.split()
+    # Fold single-word greeting typos into the canonical greeting before the
+    # strict vocabulary check (never for a sentence with real content).
+    canonical: list[str] = []
+    for word in words:
+        if word in _ALLOWED:
+            canonical.append(word)
+            continue
+        greeting = _fuzzy_greeting(word)
+        if greeting is None:
+            return None
+        canonical.append(greeting)
+    words = canonical
+    norm = " ".join(words)
     if not all(word in _ALLOWED for word in words):
         return None
     padded = f" {norm} "

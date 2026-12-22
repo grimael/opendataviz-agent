@@ -27,7 +27,7 @@ def chart_to_table(spec: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
     validated = validate_chart_spec(spec)
     kind = validated["kind"]
 
-    if kind in {"line", "area", "bar", "stacked_bar", "radar"}:
+    if kind in {"line", "area", "bar", "stacked_bar", "radar", "pie", "histogram"}:
         headers = ["label", *(series["label"] for series in validated["series"])]
         rows = []
         for index, label in enumerate(validated["labels"]):
@@ -62,6 +62,21 @@ def chart_to_table(spec: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
         headers = ["label", "value"]
         return headers, [
             [node["label"], node["value"]] for node in validated["nodes"]
+        ]
+
+    if kind == "box":
+        headers = ["label", "min", "q1", "median", "q3", "max", "outliers"]
+        return headers, [
+            [
+                item["label"],
+                item["min"],
+                item["q1"],
+                item["median"],
+                item["q3"],
+                item["max"],
+                " ".join(str(value) for value in item.get("outliers") or ()) or None,
+            ]
+            for item in validated["boxes"]
         ]
 
     if kind == "choropleth":

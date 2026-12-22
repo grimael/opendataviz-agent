@@ -41,8 +41,8 @@ from .memory import (
     get_session_store,
     is_valid_session_id,
 )
+from .fallback import safe_fallback_reply
 from .prompts import (
-    CAUTIOUS_REPLIES,
     correction_request,
 )
 from .schemas import (
@@ -476,6 +476,8 @@ class _Runner:
         reply: str,
         references: Any,
         warnings: list[str],
+        *,
+        tool_results: Iterable[Any] = (),
     ) -> str:
         report = validate_reply(reply, references)
         if report.grounded:
@@ -487,7 +489,13 @@ class _Runner:
                 warnings.append("numeric_claims_corrected")
                 return corrected
         warnings.append("numeric_grounding_failed")
-        return CAUTIOUS_REPLIES[self.language]
+        candidate = corrected if corrected is not None else reply
+        return safe_fallback_reply(
+            candidate,
+            references,
+            self.language,
+            tool_results=tool_results,
+        )
 
     # --- main loop (LangGraph StateGraph) --------------------------------
     def run(self, *, on_node: Callable[[str], None] | None = None) -> AgentResult:

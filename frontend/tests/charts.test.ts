@@ -101,6 +101,32 @@ const sampleSpecs: Record<string, ChartSpec> = {
       { iso3: "SAH", label: "Sahara occidental", value: null },
     ],
   },
+  pie: {
+    ...base,
+    kind: "pie",
+    title: "Répartition",
+    unit: "USD",
+    labels: ["Ghana", "Kenya"],
+    series: [{ label: "PIB", data: [10, 20] }],
+  },
+  histogram: {
+    ...base,
+    kind: "histogram",
+    title: "Distribution",
+    unit: "pays",
+    labels: ["0 – 10", "10 – 20"],
+    series: [{ label: "Pays", data: [3, 2] }],
+  },
+  box: {
+    ...base,
+    kind: "box",
+    title: "Boîtes à moustache",
+    unit: "USD",
+    boxes: [
+      { label: "Ghana", min: 1, q1: 2, median: 3, q3: 4, max: 5, outliers: [9] },
+      { label: "Kenya", min: 2, q1: 3, median: 4, q3: 5, max: 6 },
+    ],
+  },
   kpi: {
     ...base,
     kind: "kpi",
@@ -125,7 +151,7 @@ const sampleSpecs: Record<string, ChartSpec> = {
   },
 };
 
-describe("buildChartOption — 12 chart kinds", () => {
+describe("buildChartOption — 15 chart kinds", () => {
   for (const [name, spec] of Object.entries(sampleSpecs)) {
     it(`builds a deterministic option for ${name}`, () => {
       const option = buildChartOption(spec, { theme: "light", language: "fr" });

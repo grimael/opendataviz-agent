@@ -8,6 +8,7 @@ always traceable back to observed / imputed / projected.
 
 import json
 import logging
+import math
 import time
 from pathlib import Path
 
@@ -52,11 +53,14 @@ from visualization import (
     apply_action,
     build_area_spec,
     build_bar_spec,
+    build_box_spec,
     build_bubble_spec,
     build_choropleth_spec,
     build_heatmap_spec,
+    build_histogram_spec,
     build_kpi_spec,
     build_line_spec,
+    build_pie_spec,
     build_radar_spec,
     build_scatter_spec,
     build_stacked_bar_spec,
@@ -65,6 +69,7 @@ from visualization import (
     derive_status,
     format_period,
     mutate_chart_spec,
+    parse_mutation,
     recommend_from_arguments,
 )
 
@@ -1420,6 +1425,99 @@ def _matrix_selection(
     return [row["iso3"] for row in rows], ranking.get("metadata") or build_metadata(unit), None
 
 
+def _category_rows(
+    conn: duckdb.DuckDBPyConnection,
+    code: str,
+    countries: list[str] | None,
+    year: int | None,
+    top_n: int,
+    order: str,
+) -> tuple[list[dict], dict, dict | None]:
+    """Country rows for a single-indicator snapshot (explicit or ranking)."""
+    explicit = _resolved_iso3s(conn, countries, 54) if countries else []
+    if explicit:
+        rows = _values_for_countries(conn, code, explicit, year)
+        if rows and order == "asc":
+            rows = list(reversed(rows))
+        metadata = (
+            build_metadata(_indicator_unit(conn, code), natures=[row["nature"] for row in rows])
+            if rows
+            else {}
+        )
+        return rows, metadata, None
+    ranking = get_indicator_ranking(
+        conn, code, top_n=max(1, min(top_n, 54)), order=order, year=year
+    )
+    if ranking.get("error"):
+        return [], {}, ranking
+    rows = ranking.get("ranking") or []
+    metadata = ranking.get("metadata") or build_metadata(_indicator_unit(conn, code))
+    return rows, metadata, None
+
+
+def _histogram_bins(
+    values: list[float], *, max_bins: int = 8
+) -> tuple[list[str], list[int]]:
+    """Equal-width histogram bins (Sturges-like count) for *values*."""
+    if not values:
+        return [], []
+    low, high = min(values), max(values)
+    if high <= low:
+        return [f"{low:.4g}"], [len(values)]
+    count = len(values)
+    bins = max(3, min(max_bins, int(math.ceil(math.log2(count) + 1))))
+    width = (high - low) / bins
+    counts = [0] * bins
+    for value in values:
+        index = int((value - low) / width)
+        if index >= bins:
+            index = bins - 1
+        counts[index] += 1
+
+    def fmt(number: float) -> str:
+        return f"{number:.4g}"
+
+    labels = [
+        f"{fmt(low + index * width)} – {fmt(low + (index + 1) * width)}"
+        for index in range(bins)
+    ]
+    return labels, counts
+
+
+def _quantile(sorted_values: list[float], fraction: float) -> float:
+    if len(sorted_values) == 1:
+        return float(sorted_values[0])
+    position = (len(sorted_values) - 1) * fraction
+    lower = int(math.floor(position))
+    upper = int(math.ceil(position))
+    weight = position - lower
+    return sorted_values[lower] * (1.0 - weight) + sorted_values[upper] * weight
+
+
+def _box_summary(values: list[float]) -> dict:
+    """Tukey five-number summary (whiskers at 1.5×IQR) plus outliers."""
+    ordered = sorted(float(value) for value in values if value is not None)
+    q1 = _quantile(ordered, 0.25)
+    median = _quantile(ordered, 0.5)
+    q3 = _quantile(ordered, 0.75)
+    iqr = q3 - q1
+    low_fence = q1 - 1.5 * iqr
+    high_fence = q3 + 1.5 * iqr
+    inliers = [value for value in ordered if low_fence <= value <= high_fence]
+    if not inliers:
+        inliers, outliers = ordered, []
+    else:
+        outliers = [value for value in ordered if value < low_fence or value > high_fence]
+    return {
+        "min": min(inliers),
+        "q1": q1,
+        "median": median,
+        "q3": q3,
+        "max": max(inliers),
+        "outliers": outliers,
+    }
+
+
 def _build_chart_result(conn: duckdb.DuckDBPyConnection, params: dict) -> dict:
     requested_kind = str(params.get("kind") or "line").strip().lower()
     locale = params.get("locale")
@@ -1777,6 +1875,197 @@ def _build_chart_result(conn: duckdb.DuckDBPyConnection, params: dict) -> dict:
             period=str(corr.get("year")) if corr.get("year") is not None else None,
             theme=theme,
             provenance=provenance,
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "pie":
+        if not indicator:
+            return {"error": "Précise un indicateur pour ce camembert."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        rows, metadata, failed = _category_rows(conn, code, countries, year, top_n, order)
+        if failed is not None:
+            return failed
+        if not rows:
+            return {"error": "Aucune donnée disponible pour cette répartition."}
+        negative = [row["country"] for row in rows if row["value"] < 0]
+        if negative:
+            return {
+                "error": (
+                    "Un camembert exige des valeurs positives ou nulles ; valeurs "
+                    f"négatives pour : {', '.join(negative[:5])}. Utilise un graphique "
+                    "en barres à la place."
+                )
+            }
+        unit = metadata.get("unit")
+        chart = build_pie_spec(
+            [row["country"] for row in rows],
+            [row["value"] for row in rows],
+            series_label=name,
+            title=title
+            or (f"{name} — répartition" if french else f"{name} — share"),
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "histogram":
+        if not indicator:
+            return {"error": "Précise un indicateur pour cet histogramme."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        rows, metadata, failed = _category_rows(
+            conn,
+            code,
+            countries,
+            year,
+            54 if not countries else top_n,
+            order,
+        )
+        if failed is not None:
+            return failed
+        values = [float(row["value"]) for row in rows if row.get("value") is not None]
+        if not values:
+            return {"error": "Aucune donnée disponible pour cet histogramme."}
+        labels, counts = _histogram_bins(values)
+        unit = metadata.get("unit")
+        subtitle = (
+            f"Nombre de pays par classe · {unit}"
+            if french and unit
+            else "Nombre de pays par classe"
+            if french
+            else f"Countries per bin · {unit}"
+            if unit
+            else "Countries per bin"
+        )
+        chart = build_histogram_spec(
+            labels,
+            counts,
+            series_label="Pays" if french else "Countries",
+            title=title
+            or (f"{name} — distribution" if french else f"{name} — histogram"),
+            subtitle=subtitle,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=str(year) if year is not None else None,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": [row["iso3"] for row in rows],
+                "year": year,
+                "top_n": top_n,
+                "order": order,
+            },
+        )
+        return _attach_metadata({"chart": chart}, metadata)
+
+    if kind == "box":
+        if not indicator:
+            return {"error": "Précise un indicateur pour cette boîte à moustache."}
+        ind = _resolve_indicator(conn, indicator)
+        if not ind:
+            return _indicator_error(conn, indicator)
+        code, name, short = ind
+        unit = _indicator_unit(conn, code)
+        explicit = _resolved_iso3s(conn, countries, 12) if countries else []
+        if explicit:
+            rows = _matrix_rows(conn, code, explicit, year_from, year_to)
+            if not rows:
+                return {"error": "Aucune donnée pour cette boîte à moustache."}
+            years = sorted({row[2] for row in rows})
+            if year_from is None and year_to is None and len(years) > 10:
+                keep = set(years[-10:])
+                rows = [row for row in rows if row[2] in keep]
+                years = sorted(keep)
+            names = _country_names(conn, explicit)
+            grouped: dict[str, list[float]] = {}
+            ordered_iso3s: list[str] = []
+            for iso3, _cname, _yr, value, _imputed in rows:
+                if iso3 not in grouped:
+                    grouped[iso3] = []
+                    ordered_iso3s.append(iso3)
+                grouped[iso3].append(float(value))
+            boxes = [
+                {"label": names.get(iso3, iso3), **_box_summary(grouped[iso3])}
+                for iso3 in ordered_iso3s
+            ]
+            selected_iso3s = ordered_iso3s
+            period = format_period(years[0], years[-1])
+            default_title = (
+                f"{name} — distribution par pays"
+                if french
+                else f"{name} — distribution by country"
+            )
+        else:
+            ranking = get_indicator_ranking(
+                conn, code, top_n=max(1, min(top_n, 54)), order="desc", year=year
+            )
+            if ranking.get("error"):
+                return ranking
+            ranking_rows = ranking.get("ranking") or []
+            if not ranking_rows:
+                return {"error": "Aucune donnée pour cette boîte à moustache."}
+            selected_iso3s = [row["iso3"] for row in ranking_rows]
+            rows = _matrix_rows(conn, code, selected_iso3s, year_from, year_to)
+            if not rows:
+                return {"error": "Aucune donnée pour cette boîte à moustache."}
+            years = sorted({row[2] for row in rows})
+            if year_from is None and year_to is None and len(years) > 8:
+                keep = set(years[-8:])
+                rows = [row for row in rows if row[2] in keep]
+                years = sorted(keep)
+            grouped_by_year: dict[int, list[float]] = {}
+            for _iso3, _cname, yr, value, _imputed in rows:
+                grouped_by_year.setdefault(yr, []).append(float(value))
+            boxes = [
+                {"label": str(yr), **_box_summary(grouped_by_year[yr])}
+                for yr in sorted(grouped_by_year)
+            ]
+            period = format_period(years[0], years[-1])
+            default_title = (
+                f"{name} — distribution par année"
+                if french
+                else f"{name} — distribution by year"
+            )
+        metadata = build_metadata(
+            unit, natures=["imputée" if row[4] else "observée" for row in rows]
+        )
+        chart = build_box_spec(
+            boxes,
+            title=title or default_title,
+            subtitle=unit,
+            unit=unit,
+            source=indicator_source(code),
+            status=metadata.get("status"),
+            locale=locale,
+            period=period,
+            theme=theme,
+            provenance={
+                "indicator": code,
+                "countries": selected_iso3s,
+                "year": year,
+                "year_from": year_from,
+                "year_to": year_to,
+                "top_n": top_n,
+                "order": order,
+            },
         )
         return _attach_metadata({"chart": chart}, metadata)
 
@@ -2219,6 +2508,73 @@ def _mutate_chart_result(
         rebuilt_metadata["unit"] = chart.get("unit") or chart.get("y_unit")
         return chart
 
+    actions: list[dict] = []
+    try:
+        actions = parse_mutation(modification)
+    except MutationError:
+        actions = []
+    kind_actions = [action for action in actions if action["action"] == "set_kind"]
+    other_actions = [action for action in actions if action["action"] != "set_kind"]
+    target_kind = kind_actions[0]["kind"] if len(kind_actions) == 1 else None
+    if (
+        target_kind in {"pie", "histogram", "box"}
+        and base_chart.get("indicator")
+        and base_chart.get("kind") != target_kind
+    ):
+        # Distribution / part-to-whole kinds are rebuilt from the warehouse
+        # instead of reinterpreting aggregated series values as counts or shares.
+        params = {
+            "kind": target_kind,
+            "indicator": base_chart.get("indicator"),
+            "countries": base_chart.get("countries"),
+            "year": base_chart.get("year"),
+            "year_from": base_chart.get("year_from"),
+            "year_to": base_chart.get("year_to"),
+            "top_n": base_chart.get("top_n"),
+            "order": base_chart.get("order"),
+            "title": base_chart.get("title"),
+            "locale": base_chart.get("locale"),
+            "theme": base_chart.get("theme"),
+        }
+        result = _render_chart(conn, params)
+        if result.get("error"):
+            return {"error": f"Modification refusée : {result['error']}"}
+        chart = result["chart"]
+        try:
+            previous_scale = base_chart.get("value_scale")
+            if previous_scale:
+                scale_labels = {
+                    1e3: ("milliers", "thousands"),
+                    1e6: ("millions", "millions"),
+                    1e9: ("milliards", "billions"),
+                }
+                fr_label, en_label = scale_labels.get(
+                    float(previous_scale), ("échelle", "scale")
+                )
+                chart = apply_action(
+                    chart,
+                    {
+                        "action": "scale",
+                        "factor": float(previous_scale),
+                        "fr_label": fr_label,
+                        "en_label": en_label,
+                    },
+                )
+            for action in other_actions:
+                if action["action"] in {"scale", "set_order"}:
+                    chart = apply_action(chart, action)
+                else:
+                    raise MutationError(
+                        "Action non prise en charge lors du changement de type."
+                    )
+        except MutationError as exc:
+            return {"error": f"Modification refusée : {exc}"}
+        metadata = result.get("metadata") or build_metadata(
+            chart.get("unit") or chart.get("y_unit")
+        )
+        metadata["unit"] = chart.get("unit") or chart.get("y_unit")
+        return _attach_metadata({"chart": chart}, metadata)
+
     try:
         chart = mutate_chart_spec(base_chart, modification, rebuild=rebuild)
     except (MutationError, ChartSpecError) as exc:
@@ -2254,9 +2610,10 @@ def make_chart(
 ) -> dict:
     """Build a validated, portable chart specification from the warehouse.
 
-    Twelve validated kinds are supported: ``line``, ``area``, ``bar`` (vertical
+    Fifteen validated kinds are supported: ``line``, ``area``, ``bar`` (vertical
     or horizontal), ``stacked_bar``, ``scatter``, ``bubble``, ``heatmap``,
-    ``treemap``, ``radar``, ``choropleth``, ``kpi`` and ``table``. The legacy
+    ``treemap``, ``radar``, ``choropleth``, ``pie`` (camembert / donut),
+    ``histogram``, ``box`` (boîte à moustache), ``kpi`` and ``table``. The legacy
     ``line``/``bar``/``scatter`` calls stay compatible. ``kind="auto"`` asks the
     deterministic recommender; ``base_chart`` + ``modification`` applies a
     validated conversational mutation (``"ajoute le Ghana"``, ``"en
@@ -2546,11 +2903,17 @@ TOOL_SCHEMAS = [
                 "Génère un graphique interactif validé puis affiché dans la conversation, "
                 "exportable en PNG, SVG et CSV. Types : line, area, bar (verticale ou "
                 "horizontale), stacked_bar, scatter, bubble, heatmap, treemap, radar, "
-                "choropleth, kpi, table, ou auto (choix recommandé selon les données). "
+                "choropleth, pie (camembert / diagramme circulaire / donut), histogram "
+                "(distribution en classes), box (boîte à moustache : min/Q1/médiane/Q3/max), "
+                "kpi, table, ou auto (choix recommandé selon les données). "
+                "Choisis le type adapté à l'intention : parts d'un tout → pie ou treemap ; "
+                "distribution d'un indicateur → histogram ou box ; carte → choropleth ; "
+                "évolution → line/area ; classement → bar. "
                 "À utiliser dès que l'utilisateur demande un visuel, une courbe, un "
-                "classement graphique, une carte, un indicateur clé ou une corrélation. "
+                "camembert, une boîte à moustache, un histogramme, un classement graphique, "
+                "une carte, un indicateur clé ou une corrélation. "
                 "Pour modifier un graphique précédent (« ajoute le Ghana », « en "
-                "histogramme », « en milliards »), rappelle make_chart avec base_chart "
+                "camembert », « en histogramme », « en milliards »), rappelle make_chart avec base_chart "
                 "(la spec JSON précédente) et modification (l'instruction). Tu peux "
                 "appeler cet outil ET continuer à répondre en texte."
             ),
@@ -2571,17 +2934,20 @@ TOOL_SCHEMAS = [
                             "treemap",
                             "radar",
                             "choropleth",
+                            "pie",
+                            "histogram",
+                            "box",
                             "kpi",
                             "table",
                         ],
-                        "description": "line/area = évolution ; bar = classement (orientation) ; stacked_bar = barres empilées ; scatter = corrélation ; bubble = corrélation à bulles (indicator_size) ; heatmap = pays × années ; treemap = répartition ; radar = comparaison de pays ; choropleth = carte ; kpi = indicateurs clés ; table = tableau ; auto = recommandation",
+                        "description": "line/area = évolution ; bar = classement (orientation) ; stacked_bar = barres empilées ; scatter = corrélation ; bubble = corrélation à bulles (indicator_size) ; heatmap = pays × années ; treemap = répartition hiérarchique ; pie = camembert / parts d'un tout (valeurs positives) ; histogram = distribution en classes ; box = boîte à moustache (distribution par pays ou par année) ; radar = comparaison de pays ; choropleth = carte ; kpi = indicateurs clés ; table = tableau ; auto = recommandation",
                     },
-                    "indicator": {"type": "string", "description": "Indicateur (code ou nom court) pour line, area, bar, stacked_bar, heatmap, treemap, radar, choropleth, kpi, table"},
-                    "countries": {"type": "array", "items": {"type": "string"}, "description": "Pays (noms ou codes ISO3) ; max 6 pour line/area, max 8 pour radar"},
+                    "indicator": {"type": "string", "description": "Indicateur (code ou nom court) pour line, area, bar, stacked_bar, heatmap, treemap, pie, histogram, box, radar, choropleth, kpi, table"},
+                    "countries": {"type": "array", "items": {"type": "string"}, "description": "Pays (noms ou codes ISO3) ; max 6 pour line/area, max 8 pour radar, max 12 pour box"},
                     "year_from": {"type": "integer"},
                     "year_to": {"type": "integer"},
-                    "year": {"type": "integer", "description": "Année précise (bar, scatter, bubble, heatmap, choropleth, etc.)"},
-                    "top_n": {"type": "integer", "description": "Nombre de pays (classements, treemap, heatmap, kpi, table), défaut 10"},
+                    "year": {"type": "integer", "description": "Année précise (bar, pie, histogram, scatter, bubble, heatmap, choropleth, etc.)"},
+                    "top_n": {"type": "integer", "description": "Nombre de pays (classements, treemap, pie, histogram, heatmap, kpi, table), défaut 10"},
                     "order": {"type": "string", "enum": ["desc", "asc"]},
                     "indicator_x": {"type": "string", "description": "Axe X pour scatter et bubble"},
                     "indicator_y": {"type": "string", "description": "Axe Y pour scatter et bubble"},
@@ -2590,7 +2956,7 @@ TOOL_SCHEMAS = [
                     "locale": {"type": "string", "enum": ["fr", "en"], "description": "Langue des libellés générés"},
                     "theme": {"type": "string", "enum": ["light", "dark"], "description": "Palette accessible clair ou sombre"},
                     "base_chart": {"type": "object", "description": "Spécification JSON d'un graphique précédent à modifier (avec modification)"},
-                    "modification": {"type": "string", "description": "Instruction de modification conversationnelle : « ajoute le Ghana », « retire le Ghana », « en histogramme », « en barres horizontales », « en courbe », « en milliards », « en millions », « tri croissant »"},
+                    "modification": {"type": "string", "description": "Instruction de modification conversationnelle : « ajoute le Ghana », « retire le Ghana », « en camembert », « en histogramme », « en barres horizontales », « en courbe », « en milliards », « en millions », « tri croissant »"},
                     "title": {"type": "string", "description": "Titre affiché, optionnel"},
                 },
             },

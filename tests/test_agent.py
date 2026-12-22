@@ -1021,6 +1021,61 @@ def test_agent_cautious_fallback_is_bilingual(conn):
     assert "confirm" in result.reply.lower()
 
 
+def test_agent_fallback_keeps_grounded_sentences_and_drops_unverified_claims(conn):
+    provider = FakeProvider(
+        completes=[
+            make_completion(
+                "Le PIB du Ghana est de 999,9 milliards. "
+                "Ces données proviennent de la Banque mondiale."
+            ),
+            make_completion("not json at all"),
+        ]
+    )
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quel est le PIB du Ghana ?"),
+        session_store=SessionStore(),
+    )
+    assert result.warnings == ["numeric_grounding_failed"]
+    assert "999" not in result.reply
+    assert "Banque mondiale" in result.reply
+    assert result.reply != CAUTIOUS_REPLIES["fr"]
+
+
+def test_intelligent_fallback_summarises_verified_tool_values_and_is_number_safe():
+    from agent.fallback import safe_fallback_reply, strip_ungrounded_sentences
+    from agent.grounding import GroundingReferences
+
+    tool_result = {
+        "indicator": {"name": "PIB"},
+        "ranking": [
+            {"country": "Nigeria", "value": 160.0, "year": 2022},
+            {"country": "Ghana", "value": 60.0, "year": 2022},
+        ],
+    }
+    references = GroundingReferences()
+    references.add_payload(tool_result)
+    reply = safe_fallback_reply(
+        "Le PIB est de 999,9 milliards.",
+        references,
+        "fr",
+        tool_results=[tool_result],
+    )
+    assert "999" not in reply
+    assert "160" in reply and "Nigeria" in reply
+    assert "60" in reply and "Ghana" in reply
+    # Every number in the fallback is grounded in the tool payload.
+    assert validate_reply(reply, references).grounded
+    kept, dropped = strip_ungrounded_sentences(
+        "La valeur est de 999. Le Nigeria est premier.", references
+    )
+    assert kept == "Le Nigeria est premier." and dropped is True
+    assert safe_fallback_reply("Aucun chiffre ici.", GroundingReferences(), "en") == (
+        "Aucun chiffre ici."
+    )
+
+
 def test_agent_accepts_rounded_numbers_without_correction(conn):
     provider = FakeProvider(
         completes=[
@@ -1539,6 +1594,42 @@ def test_smalltalk_classifier_is_strict_and_bilingual():
     assert classify_small_talk("") is None
     assert smalltalk_reply("hello", "en") is not None
     assert smalltalk_reply("salut", "fr") is not None
+
+
+def test_smalltalk_tolerates_typos_and_repetitions_without_capturing_real_questions():
+    from agent.smalltalk import classify_small_talk
+
+    for message in (
+        "slt",
+        "salu",
+        "saluuut",
+        "salutt",
+        "bonjor",
+        "bonjouuur",
+        "bjr",
+        "bsr",
+        "cc",
+        "plop",
+        "yop",
+        "wesh",
+        "coucou",
+        "hola",
+        "yo",
+        "salut salut",
+        "bonjour à tous",
+        "salut tout le monde",
+        "slt expert",
+        "merci beaucoup",
+        "bonne journée",
+    ):
+        assert classify_small_talk(message) in {"greeting", "thanks", "farewell"}, message
+    for message in (
+        "salu, quel est le PIB du Ghana ?",
+        "bjr donne-moi la population du Kenya",
+        "cc, montre-moi un graphique",
+        "bonjour, compare le PIB du Ghana et du Nigeria",
+    ):
+        assert classify_small_talk(message) is None, message
 
 
 def test_agent_answers_smalltalk_instantly_without_llm_or_tools(conn):

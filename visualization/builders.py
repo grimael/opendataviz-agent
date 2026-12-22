@@ -130,8 +130,8 @@ def build_series_spec(
     theme: str = "light",
     provenance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a line/area/bar/stacked_bar/radar spec (strictly validated)."""
-    if kind not in {"line", "area", "bar", "stacked_bar", "radar"}:
+    """Build a line/area/bar/stacked_bar/radar/pie/histogram spec (validated)."""
+    if kind not in {"line", "area", "bar", "stacked_bar", "radar", "pie", "histogram"}:
         raise ChartBuildError(f"Type de graphique à séries non pris en charge : {kind!r}.")
     raw = _clean(
         {
@@ -227,6 +227,94 @@ def build_radar_spec(
     return build_series_spec(
         "radar", labels, series, title=title, source=source, **kwargs
     )
+
+
+def build_pie_spec(
+    labels: Sequence[str],
+    values: Sequence[float | int | None],
+    *,
+    series_label: str,
+    title: str,
+    source: str,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Build a pie/donut (camembert) spec: one series of non-negative parts."""
+    return build_series_spec(
+        "pie",
+        labels,
+        [(series_label, values)],
+        title=title,
+        source=source,
+        **kwargs,
+    )
+
+
+def build_histogram_spec(
+    labels: Sequence[str],
+    values: Sequence[float | int | None],
+    *,
+    series_label: str,
+    title: str,
+    source: str,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Build a histogram spec: bin labels and their non-negative counts."""
+    return build_series_spec(
+        "histogram",
+        labels,
+        [(series_label, values)],
+        title=title,
+        source=source,
+        **kwargs,
+    )
+
+
+def build_box_spec(
+    boxes: Sequence[Mapping[str, Any]],
+    *,
+    title: str,
+    source: str,
+    unit: str | None = None,
+    subtitle: str | None = None,
+    status: str | None = None,
+    locale: str | None = None,
+    period: str | None = None,
+    theme: str = "light",
+    provenance: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a box-and-whisker (boîte à moustache) spec from summary stats."""
+    normalized = []
+    for item in boxes:
+        entry = _clean(
+            {
+                "label": item.get("label"),
+                "min": item.get("min"),
+                "q1": item.get("q1"),
+                "median": item.get("median"),
+                "q3": item.get("q3"),
+                "max": item.get("max"),
+            }
+        )
+        outliers = item.get("outliers")
+        if outliers:
+            entry["outliers"] = list(outliers)
+        normalized.append(entry)
+    raw = _clean(
+        {
+            "schema_version": "1",
+            "kind": "box",
+            "title": title,
+            "subtitle": subtitle,
+            "unit": unit,
+            "source": source,
+            "status": status,
+            "locale": locale,
+            "period": period,
+            "boxes": normalized,
+            **_provenance({"theme": theme, **(provenance or {})}),
+        }
+    )
+    return _validated(raw)
 
 
 def _points(
@@ -542,11 +630,14 @@ __all__ = [
     "ChartBuildError",
     "build_area_spec",
     "build_bar_spec",
+    "build_box_spec",
     "build_bubble_spec",
     "build_choropleth_spec",
     "build_heatmap_spec",
+    "build_histogram_spec",
     "build_kpi_spec",
     "build_line_spec",
+    "build_pie_spec",
     "build_radar_spec",
     "build_scatter_spec",
     "build_series_spec",

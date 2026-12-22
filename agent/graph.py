@@ -34,6 +34,7 @@ from .language import Language, resolve_language
 from .prompts import FALLBACK_REPLIES, clarification_prompt, system_prompt
 from .schemas import SchemaValidationError, validate_chart_spec, validate_tool_decision
 from .smalltalk import smalltalk_reply
+from .tool_cache import cached_tool_result, store_tool_result
 
 GRAPH_NODES: tuple[str, ...] = (
     "prepare",
@@ -68,6 +69,36 @@ class AgentGraphState(TypedDict, total=False):
     final_reply: str
     emit_chunks: list[str]
     result: Any
+
+
+def _compact_tool_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Shrink bulky payloads sent back to the model (charts stay in tool_results)."""
+    chart = result.get("chart")
+    if name != "make_chart" or not isinstance(chart, dict):
+        return result
+    series_count = len(chart.get("series") or [])
+    row_count = len(
+        chart.get("labels")
+        or chart.get("points")
+        or chart.get("nodes")
+        or chart.get("boxes")
+        or chart.get("cells")
+        or chart.get("regions")
+        or chart.get("kpis")
+        or chart.get("rows")
+        or []
+    )
+    compact = {key: value for key, value in result.items() if key != "chart"}
+    compact["chart"] = {
+        "kind": chart.get("kind"),
+        "title": chart.get("title"),
+        "status": chart.get("status"),
+        "unit": chart.get("unit"),
+        "series": series_count,
+        "items": row_count,
+        "note": "Graphique validé et déjà affiché ; inutile de le décrire en détail.",
+    }
+    return compact
 
 
 def build_agent_graph(
@@ -269,20 +300,27 @@ def build_agent_graph(
                     result = {"error": exc.message, "code": exc.code}
                 else:
                     args_for_log = decision.arguments
-                    try:
-                        result = runner.executor(
-                            decision.name,
-                            decision.arguments,
-                            runner.conn,
-                            sql_budget=sql_budget,
+                    result = cached_tool_result(
+                        runner.conn, decision.name, decision.arguments
+                    )
+                    if result is None:
+                        try:
+                            result = runner.executor(
+                                decision.name,
+                                decision.arguments,
+                                runner.conn,
+                                sql_budget=sql_budget,
+                            )
+                        except agent_cancelled_exc:
+                            raise
+                        except Exception:  # noqa: BLE001 - safe error to model
+                            result = {
+                                "error": "Erreur interne de l'outil.",
+                                "code": "tool_internal_error",
+                            }
+                        store_tool_result(
+                            runner.conn, decision.name, decision.arguments, result
                         )
-                    except agent_cancelled_exc:
-                        raise
-                    except Exception:  # noqa: BLE001 - safe error to model
-                        result = {
-                            "error": "Erreur interne de l'outil.",
-                            "code": "tool_internal_error",
-                        }
             if not isinstance(result, dict):
                 result = {"result": result}
 
@@ -310,7 +348,7 @@ def build_agent_graph(
                 LLMMessage(
                     role="tool",
                     content=prepare_tool_payload(
-                        result,
+                        _compact_tool_result(call.name, result),
                         max_chars=runner.config.max_tool_output_chars,
                     ),
                     tool_call_id=call.id,
@@ -351,7 +389,11 @@ def build_agent_graph(
             question=runner.request.message,
         )
         final_reply = runner._ground_reply(
-            state["messages"], raw_reply, references, warnings
+            state["messages"],
+            raw_reply,
+            references,
+            warnings,
+            tool_results=state["tool_results"],
         )
         gate = runner.last_stream_gate
         if runner.progressive and gate is not None:

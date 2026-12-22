@@ -1,1 +1,1 @@
-langgraph==1.2.24
+langgraph==1.3.5

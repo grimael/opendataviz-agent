@@ -4,14 +4,14 @@
 
 ### L'intelligence économique africaine, en clair.
 
-**Plateforme de données, API REST et copilote IA pour les indicateurs de développement africains.**
+**Plateforme de données et copilote IA pour les indicateurs de développement africains.**
 
+[![Version](https://img.shields.io/badge/version-v1.1.0_%C2%AB_Boussole_%C2%BB-2563EB?style=for-the-badge)](CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/grimael/opendataviz-agent/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/grimael/opendataviz-agent/actions)
 [![License](https://img.shields.io/github/license/grimael/opendataviz-agent?style=for-the-badge&color=16A34A)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/grimael/opendataviz-agent?style=for-the-badge&color=7C3AED)](https://github.com/grimael/opendataviz-agent/commits/main)
 
 [![Application web](https://img.shields.io/badge/🌍_Application_web-ouvrir-2563EB?style=for-the-badge)](https://opendataviz-agent-web.onrender.com/)
-[![API Swagger](https://img.shields.io/badge/⚡_API-Swagger-0D9488?style=for-the-badge)](https://opendataviz-agent-api.onrender.com/docs)
 [![Dashboard](https://img.shields.io/badge/📊_Dashboard-opendataviz--pipeline-D97706?style=for-the-badge)](https://github.com/grimael/opendataviz-pipeline)
 
 <p>
@@ -46,7 +46,7 @@
   <img src="docs/assets/screenshots/landing.png" alt="Page d'accueil d'OpenDataViz Agent" width="880">
 </p>
 
-<sub>Un dépôt, un entrepôt versionné, deux consommateurs : le dashboard JSON et l'API avec son copilote IA.</sub>
+<sub>Un dépôt, un entrepôt versionné, deux expériences : le dashboard et le copilote IA.</sub>
 
 </div>
 
@@ -65,8 +65,7 @@
   - [Imputation, projections et qualité](#imputation-projections-et-qualité)
 - [Le modèle de données](#le-modèle-de-données)
 - [Les snapshots versionnés](#les-snapshots-versionnés)
-- [L'API REST](#lapi-rest)
-  - [Routes exposées](#routes-exposées)
+- [Le service applicatif](#le-service-applicatif)
   - [Sécurité](#sécurité)
   - [Performance et observabilité](#performance-et-observabilité)
 - [Le copilote IA](#le-copilote-ia)
@@ -91,8 +90,8 @@
 Ce dépôt est le **moteur** du projet OpenDataViz. Chaque jour, il collecte les séries
 officielles de développement africain, construit un entrepôt **DuckDB** versionné,
 publie les JSON consommés par le [dashboard](https://github.com/grimael/opendataviz-pipeline)
-et expose une **API FastAPI** doublée d'un **copilote conversationnel** capable
-d'interroger les données, de produire des graphiques et de citer ses sources.
+et met à disposition un **copilote conversationnel** capable d'interroger les
+données, de produire des graphiques et de citer ses sources.
 
 Le dashboard et l'agent lisent **la même base**, produite par le même pipeline,
 avec les mêmes méthodes d'imputation. Séparer les deux applications ne change
@@ -106,7 +105,7 @@ rien à la collecte : seule la livraison des JSON diffère.
 | 📊 **15** | types de graphiques validés et rendus nativement |
 | 🧰 **19** | outils exposés à l'agent (exploration, analyse, production, connaissance) |
 | 🧾 **6** | exports JSON par snapshot, checksumés en SHA-256 |
-| 🧪 **588** | tests automatisés verts (2 ignorés sans clé LLM) |
+| 🧪 **589** | tests automatisés verts (2 ignorés sans clé LLM) |
 | ⚡ **~172 000** | faits dans le snapshot de production, score qualité 87,6 |
 
 **Ce qui distingue le projet :**
@@ -145,9 +144,14 @@ rien à la collecte : seule la livraison des JSON diffère.
       <img src="docs/assets/screenshots/chart-tooltip.png" alt="Infobulle d'un graphique en barres" width="100%">
       <br><sub><b>Infobulle</b> — valeur exacte au survol, unité et millésime.</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/screenshots/api-swagger.png" alt="Documentation Swagger de l'API" width="100%">
-      <br><sub><b>API documentée</b> — Swagger généré depuis FastAPI (<code>/docs</code>).</sub>
+    <td width="50%" valign="middle">
+      <p><b>Une expérience de copilote complète :</b></p>
+      <p>
+        • réponses sourcées, chiffres vérifiés et statut des données affiché ;<br>
+        • graphiques interactifs exportables en CSV, PNG et SVG ;<br>
+        • copie en un clic et téléchargement de l'analyse ;<br>
+        • historique isolé par onglet, interface FR / EN, mobile-first.
+      </p>
     </td>
   </tr>
 </table>
@@ -189,7 +193,7 @@ Le système s'organise en huit couches :
    + 6 JSON + manifeste SHA-256), publié atomiquement via `current.json`.
 4. **Dashboard** — dépôt séparé `opendataviz-pipeline`, qui consomme les 6 JSON
    (carte 3D de l'Afrique, classements, profils pays, projections, qualité).
-5. **API FastAPI** — lecture seule du snapshot courant : REST `/v1`, agent
+5. **Service FastAPI** — lecture seule du snapshot courant : routes `/v1`, agent
    LangGraph, couche sémantique, Analytics Engine, Visualization Engine,
    sécurité et observabilité.
 6. **Frontend** — application Next.js indépendante : chat SSE, graphiques
@@ -223,13 +227,13 @@ un dossier de staging avant de pousser vers le dépôt du dashboard.
 | **Entrepôt & transformation** | DuckDB 2.x, dbt, SQL | Schéma en étoile, modèles staging → intermediate → mart |
 | **Orchestration** | Dagster, GitHub Actions | Graphe d'assets, ETL quotidien 06:00 UTC |
 | **ML & statistiques** | scikit-learn (`KNNImputer`), pandas, NumPy | Imputation par pôle, backtest de projections |
-| **API** | FastAPI, Pydantic, Uvicorn, slowapi, SQLGlot | REST `/v1`, validation, quotas, garde-fou SQL |
+| **Service** | FastAPI, Pydantic, Uvicorn, slowapi, SQLGlot | Routes `/v1`, validation, quotas, garde-fou SQL |
 | **Agent** | LangGraph, Google Gemini (`google-genai`), Groq (OpenAI SDK) | Boucle d'outils, prompts FR/EN, streaming |
 | **Visualisation** | Spec JSON maison v1, Apache ECharts 6 | 15 types de graphiques, palettes accessibles |
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4 | Chat, graphiques, exports, i18n FR/EN |
 | **Observabilité** | Prometheus, logs JSON, audit JSON | Métriques, latences, budget tokens, traçabilité |
 | **Déploiement** | Docker, Render, GitHub Actions | 2 services web, CI, ETL, keep-alive |
-| **Qualité** | pytest, Ruff, fixtures dbt, benchmark Text-to-SQL | 588 tests, lint, cohérence doc ↔ code |
+| **Qualité** | pytest, Ruff, fixtures dbt, benchmark Text-to-SQL | 589 tests, lint, cohérence doc ↔ code |
 
 ---
 
@@ -357,7 +361,7 @@ opendataviz-agent/
 │   └── audit/                     # Rapports par phase, contrat de données, dette
 ├── audit/                         # Rapport d'audit de sécurité
 ├── .github/workflows/             # ci.yml, etl.yml, keep-alive.yml
-├── render.yaml                    # Blueprint Render (API + web)
+├── render.yaml                    # Blueprint Render (service + web)
 ├── pyproject.toml                 # Dépendances, configuration Ruff
 ├── requirements*.txt              # requirements, agent, ingest, transform, dev…
 ├── .env.example                   # Toutes les variables d'environnement
@@ -523,12 +527,14 @@ data/snapshots/
 
 ---
 
-## L'API REST
+## Le service applicatif
 
-Préfixe `/v1` pour la plupart des routes métier ; JSON, réponses paginées ou
-bornées. Documentation interactive : `/docs` (Swagger), `/redoc`, `/openapi.json`.
+Le service FastAPI alimente l'application web, les exports et le copilote. Ses
+points d'entrée techniques sont regroupés ci-dessous pour l'exploitation et les
+tests de cohérence.
 
-### Routes exposées
+<details>
+<summary><b>Annexe technique — points d'entrée du service</b></summary>
 
 | Méthode | Route | Scope clé | Description |
 |---|---|---|---|
@@ -549,12 +555,14 @@ bornées. Documentation interactive : `/docs` (Swagger), `/redoc`, `/openapi.jso
 | `POST` | `/agent/chat` | `agent` | Agent conversationnel (LLM + outils) |
 | `POST` | `/agent/chat/stream` | `agent` | Même agent, en streaming SSE |
 
+</details>
+
 ### Sécurité
 
 - **Clés API optionnelles** avec scopes (`X-API-Key` ou `Authorization: Bearer`,
   `API_KEYS=<clé>:read+export,...`, `REQUIRE_API_KEY=1` pour tout exiger).
-- **CORS explicite** (`ALLOWED_ORIGINS`), en-têtes de sécurité, CSP dédiée pour
-  Swagger, `TrustedHostMiddleware` (`ALLOWED_HOSTS`), corps borné
+- **CORS explicite** (`ALLOWED_ORIGINS`), en-têtes de sécurité, CSP stricte,
+  `TrustedHostMiddleware` (`ALLOWED_HOSTS`), corps borné
   (`MAX_REQUEST_BODY_BYTES`, 64 Ko).
 - **Quotas** par IP et par session (`slowapi`, `RATE_LIMIT_DEFAULT=120/minute`),
   stockage mémoire ou Redis (`RATE_LIMIT_STORAGE_URI`).
@@ -800,7 +808,7 @@ cp .env.example .env             # puis renseigner les clés LLM si besoin
 # 1. Construire l'entrepôt et publier les JSON
 python -m pipeline.main all
 
-# 2. Lancer l'API
+# 2. Lancer le service applicatif
 uvicorn api.main:app --reload --port 8000
 
 # 3. Lancer le frontend (dans un autre terminal)
@@ -812,9 +820,7 @@ npm run dev
 | Service | URL locale |
 |---|---|
 | Application web | <http://127.0.0.1:5173> |
-| API | <http://127.0.0.1:8000> |
-| Swagger | <http://127.0.0.1:8000/docs> |
-| OpenAPI | <http://127.0.0.1:8000/openapi.json> |
+| Service applicatif | <http://127.0.0.1:8000> |
 | Santé | <http://127.0.0.1:8000/health> |
 | Métriques | <http://127.0.0.1:8000/metrics> |
 
@@ -873,7 +879,7 @@ exposée via des variables `NEXT_PUBLIC_*`.
 | `AGENT_SESSION_MAX_MESSAGES` | `16` | Messages max par session |
 | `AGENT_SSE_HEARTBEAT_SECONDS` | `15` | Intervalle du heartbeat SSE (`0` pour désactiver) |
 
-### API, sécurité et quotas
+### Service, sécurité et quotas
 
 | Clé | Défaut | Rôle |
 |---|---|---|
@@ -962,7 +968,7 @@ README, et que l'ancienne origine du dashboard n'a pas réapparu.
 
 ## Déploiement et exploitation
 
-L'API se déploie en service web Docker (`api/Dockerfile`) sur **Render Free** :
+Le service applicatif se déploie en service web Docker (`api/Dockerfile`) sur **Render Free** :
 l'entrepôt, le snapshot publié (manifeste + DuckDB + six JSON) et le pointeur
 `current.json` sont construits dans l'image. Le frontend se déploie séparément
 comme second service web Docker (`frontend/Dockerfile`, Next.js). Le blueprint
@@ -971,8 +977,7 @@ comme second service web Docker (`frontend/Dockerfile`, Next.js). Le blueprint
 ```text
 Production
 ├── Web   : https://opendataviz-agent-web.onrender.com/   (Next.js, Docker)
-└── API   : https://opendataviz-agent-api.onrender.com/   (FastAPI, Docker)
-              ├── /docs    Swagger
+└── Service : https://opendataviz-agent-api.onrender.com/   (FastAPI, Docker)
               ├── /health  santé + snapshot + qualité
               └── /metrics Prometheus (jeton optionnel)
 ```
@@ -1048,6 +1053,9 @@ directement ou régénérés sans dépendance.
 ## Licence
 
 MIT — voir [LICENSE](LICENSE).
+
+Version actuelle : **1.1.0 — « Boussole »** (22 décembre 2026). Historique complet dans
+[`CHANGELOG.md`](CHANGELOG.md).
 
 <div align="center">
   <sub>Construit avec soin pour rendre les données africaines lisibles, vérifiables et utiles.</sub>

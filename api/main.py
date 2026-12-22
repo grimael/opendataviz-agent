@@ -60,7 +60,7 @@ configure_logging()
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", "65536") or "65536")
-API_INFO_VERSION = "1.0.0"
+API_INFO_VERSION = "1.1.0"
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 app = FastAPI(

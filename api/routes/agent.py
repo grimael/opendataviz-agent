@@ -107,6 +107,10 @@ class ChatRequest(BaseModel):
         pattern=r"^[A-Za-z0-9_-]+$",
     )
     language: Literal["fr", "en"] | None = None
+    # Opt-in progressive SSE (`/agent/chat/stream` only): safe grounded
+    # sentences are emitted while the model is still answering. `replace`
+    # events carry the authoritative final text if a correction occurs.
+    progressive: bool = False
 
 
 class ToolCallLog(BaseModel):
@@ -166,7 +170,12 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
+def _agent_request(
+    req: ChatRequest,
+    request_id: str,
+    *,
+    progressive: bool = False,
+) -> AgentRequest:
     return AgentRequest(
         message=req.message,
         history=tuple(
@@ -177,6 +186,7 @@ def _agent_request(req: ChatRequest, request_id: str) -> AgentRequest:
         language=req.language,
         request_id=request_id,
         memory_scope=req.session_token,
+        progressive=progressive,
     )
 
 
@@ -334,16 +344,20 @@ async def chat_stream(
 ):
     """Same agent loop as /chat, streamed as Server-Sent Events.
 
-    Events: ``delta`` (answer text), ``tool`` (a tool just ran), ``chart``
-    (validated chart spec), ``heartbeat`` (keep-alive), ``done`` (reply,
-    citations, tool log, charts) and ``error`` (normalized code, message,
-    request_id). Client disconnects set a cancellation event checked between
-    LLM turns and tool executions.
+    Events: ``delta`` (progressive answer text; with ``progressive=true``
+    complete grounded sentences arrive while the model is still writing),
+    ``replace`` (authoritative text replacing what was streamed so far, e.g.
+    numeric correction; only with ``progressive=true``), ``tool`` (a tool just
+    ran), ``chart`` (validated chart spec), ``heartbeat`` (keep-alive),
+    ``done`` (final reply, citations, tool log, charts) and ``error``
+    (normalized code, message, request_id). ``done.reply`` is always the
+    authoritative final answer. Client disconnects set a cancellation event
+    checked between LLM turns and tool executions.
     """
     request_id = _request_id(request)
     enforce_token_budget("agent_chat_stream")
     provider = _provider_for_stream(request_id)
-    agent_request = _agent_request(req, request_id)
+    agent_request = _agent_request(req, request_id, progressive=req.progressive)
     cancel_event = threading.Event()
     out_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 

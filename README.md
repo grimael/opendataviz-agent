@@ -373,8 +373,15 @@ Garde-fous :
 - Streaming SSE (`/agent/chat/stream`) : événements `delta`, `tool`, `chart`,
   `heartbeat` (keep-alive), `done` (réponse, citations, journal, graphiques,
   `warnings`/`conversation_id` si présents) et `error` normalisé
-  (`code`, `message`, `request_id`, aucune erreur brute ni clé). La
-  déconnexion client annule le tour en cours.
+  (`code`, `message`, `request_id`, aucune erreur brute ni clé). Avec
+  `progressive: true`, les phrases complètes déjà vérifiées numériquement sont
+  émises en `delta` pendant que le modèle écrit ; en cas de correction
+  numérique un événement `replace` remplace le texte affiché et `done.reply`
+  reste la réponse finale autoritaire. La déconnexion client annule le tour en
+  cours.
+- Salutations, remerciements, au revoir et questions de présentation
+  (« que sais-tu faire ? ») : réponse instantanée bilingue sans appel LLM ni
+  outil, avec les mêmes contrôles d'origine, de quota et de mémoire de session.
 - `run_sql` : validation AST **SQLGlot** (dialecte DuckDB) en liste blanche
   (une seule instruction `SELECT`/`WITH`, nœuds et fonctions autorisés,
   cinq tables autorisées + CTE, aucun commentaire, aucune fonction de table ni
@@ -467,7 +474,8 @@ anciens tests ne sont pas installées dans le `package.json` Next actuel).
 | `LLM_PROVIDER` | `groq` | `groq` ou `gemini` |
 | `LLM_MODEL` | `openai/gpt-oss-120b` | Modèle Groq (n'affecte pas Gemini) |
 | `GEMINI_MODEL` | — | Modèle Gemini, obligatoire si `LLM_PROVIDER=gemini` |
-| `GEMINI_FALLBACK_MODEL` | — | Modèle Gemini de secours optionnel |
+| `GEMINI_FALLBACK_MODEL` | - | Modèle Gemini de secours optionnel |
+| `GEMINI_THINKING_LEVEL` | `low` | Niveau de réflexion Gemini 3 (`minimal`, `low`, `medium`, `high`, ou `off` pour le défaut fournisseur) ; plus bas = premier token plus rapide |
 | `LLM_TIMEOUT_SECONDS` | `30` | Timeout d'un appel LLM |
 | `LLM_STREAM_TIMEOUT_SECONDS` | `60` | Timeout d'un appel LLM en streaming |
 | `LLM_MAX_RETRIES` | `2` | Retries par modèle sur 429/5xx/timeout |

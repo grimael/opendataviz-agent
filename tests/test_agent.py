@@ -223,6 +223,7 @@ def agent_request(
     language: str | None = None,
     request_id: str = "req-agent-test",
     memory_scope: str | None = None,
+    progressive: bool = False,
 ) -> AgentRequest:
     return AgentRequest(
         message=message,
@@ -231,6 +232,7 @@ def agent_request(
         language=language,
         memory_scope=memory_scope,
         request_id=request_id,
+        progressive=progressive,
     )
 
 
@@ -1156,7 +1158,7 @@ def test_done_payload_contains_optional_fields_only_when_present(conn):
     result = run_agent(
         provider,
         conn,
-        agent_request("Bonjour", conversation_id="conv-done"),
+        agent_request("Quel est le PIB du Ghana ?", conversation_id="conv-done"),
         session_store=SessionStore(),
     )
     payload = result.done_payload()
@@ -1170,7 +1172,7 @@ def test_done_payload_contains_optional_fields_only_when_present(conn):
     result2 = run_agent(
         provider2,
         conn,
-        agent_request("Bonjour"),
+        agent_request("Quel est le PIB du Ghana ?"),
         session_store=SessionStore(),
     )
     assert "conversation_id" not in result2.done_payload()
@@ -1511,3 +1513,135 @@ def test_agent_reference_tool_answer_is_grounded_and_cited(conn, monkeypatch):
     tool_payload = provider.calls[1][-1]
     assert tool_payload.role == "tool"
     assert UNTRUSTED_MARKER in tool_payload.content
+
+
+# ---------------------------------------------------------------------------
+# Small talk fast path and progressive streaming
+# ---------------------------------------------------------------------------
+
+
+def test_smalltalk_classifier_is_strict_and_bilingual():
+    from agent.smalltalk import classify_small_talk, smalltalk_reply
+
+    assert classify_small_talk("salut expert") == "greeting"
+    assert classify_small_talk("Salut mon agent") == "greeting"
+    assert classify_small_talk("Bonjour, comment ça va ?") == "greeting"
+    assert classify_small_talk("Dis moi ce que tu sais faire") == "capabilities"
+    assert classify_small_talk("dis-moi ce que tu peux faire") == "capabilities"
+    assert classify_small_talk("Qu'est-ce que tu sais faire ?") == "capabilities"
+    assert classify_small_talk("what can you do?") == "capabilities"
+    assert classify_small_talk("merci beaucoup") == "thanks"
+    assert classify_small_talk("au revoir") == "farewell"
+    # Real questions that merely start with a greeting still reach the agent.
+    assert classify_small_talk("Bonjour, quel est le PIB du Ghana ?") is None
+    assert classify_small_talk("Salut, donne-moi le PIB du Nigeria") is None
+    assert classify_small_talk("merci de me donner le PIB du Ghana") is None
+    assert classify_small_talk("") is None
+    assert smalltalk_reply("hello", "en") is not None
+    assert smalltalk_reply("salut", "fr") is not None
+
+
+def test_agent_answers_smalltalk_instantly_without_llm_or_tools(conn):
+    store = SessionStore()
+    for message, language, expected in (
+        ("salut expert", "fr", "Bonjour"),
+        ("Dis moi ce que tu sais faire", "fr", "OpenDataViz"),
+        ("what can you do?", "en", "OpenDataViz"),
+        ("merci", "fr", "plaisir"),
+    ):
+        provider = FakeProvider(completes=[])
+        events: list[dict[str, Any]] = []
+        result = run_agent(
+            provider,
+            conn,
+            agent_request(message, language=language, conversation_id="conv-small"),
+            session_store=store,
+            emit=events.append,
+            streaming=True,
+        )
+        assert provider.calls == [] and provider.stream_calls == []
+        assert result.tool_calls == [] and result.charts == []
+        assert result.warnings == []
+        assert expected in result.reply
+        assert events == [{"type": "delta", "text": result.reply}]
+    stored = store.get("conv-small")
+    assert stored is not None and len(stored) == 8
+
+
+def test_agent_progressive_stream_emits_grounded_sentences_before_completion(conn):
+    provider = FakeProvider(
+        streams=[
+            stream_script(
+                "Le taux est ",
+                "12,5 %. ",
+                "La tendance reste stable.",
+            )
+        ]
+    )
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Le taux est-il de 12,5 % ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        streaming=True,
+    )
+    deltas = [event["text"] for event in events if event["type"] == "delta"]
+    assert deltas == ["Le taux est 12,5 %. ", "La tendance reste stable."]
+    assert "".join(deltas) == result.reply
+    assert result.warnings == []
+    assert all(event["type"] != "replace" for event in events)
+
+
+def test_agent_progressive_stream_withholds_ungrounded_numbers_and_replaces(conn):
+    provider = FakeProvider(
+        streams=[stream_script("Le PIB est ", "999,9 milliards. ", "Fin.")],
+        completes=[make_completion('{"reply": "Je ne peux pas confirmer ce chiffre."}')],
+    )
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quel est le PIB du Ghana ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        streaming=True,
+    )
+    assert result.reply == "Je ne peux pas confirmer ce chiffre."
+    assert result.warnings == ["numeric_claims_corrected"]
+    deltas = [event for event in events if event["type"] == "delta"]
+    assert all("999" not in event["text"] for event in deltas)
+    replaces = [event for event in events if event["type"] == "replace"]
+    assert replaces == [{"type": "replace", "text": result.reply}]
+    assert not any(event.get("text") == result.reply for event in deltas)
+
+
+def test_agent_progressive_stream_clears_tool_preamble(conn):
+    provider = FakeProvider(
+        streams=[
+            stream_script(
+                "Je vérifie. ",
+                tool_calls=(tool_call("list_countries", {}, "call-list"),),
+            ),
+            stream_script("Voici les pays."),
+        ]
+    )
+    executor, _ = make_executor({"list_countries": {"countries": []}})
+    events: list[dict[str, Any]] = []
+    result = run_agent(
+        provider,
+        conn,
+        agent_request("Quels pays sont couverts ?", progressive=True),
+        session_store=SessionStore(),
+        emit=events.append,
+        executor=executor,
+        streaming=True,
+    )
+    types = [event["type"] for event in events]
+    assert types == ["delta", "replace", "tool", "delta"]
+    assert events[0]["text"] == "Je vérifie. "
+    assert events[1]["text"] == ""
+    assert events[2]["name"] == "list_countries"
+    assert events[3]["text"] == "Voici les pays."
+    assert result.reply == "Voici les pays."

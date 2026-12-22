@@ -358,12 +358,18 @@ export function AgentWorkspace() {
           history,
           conversation_id: convId,
           session_token: sessionToken,
+          progressive: true,
         },
         (event) => {
           if (event.type === "delta" && event.text) {
             updateAssistant(convId, assistantId, (m) => ({
               ...m,
               content: m.content + event.text,
+            }));
+          } else if (event.type === "replace") {
+            updateAssistant(convId, assistantId, (m) => ({
+              ...m,
+              content: event.text ?? "",
             }));
           } else if (event.type === "tool" && event.name) {
             setActiveTools((prev) => (prev.includes(event.name!) ? prev : [...prev, event.name!]));

@@ -281,7 +281,7 @@ def test_http_scopes_are_enforced_per_route(api_client, monkeypatch):
     assert "insufficient_scope" in refused.headers["www-authenticate"]
     refused = client.post(
         "/agent/chat",
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
         headers={"X-API-Key": read_key},
     )
     assert refused.status_code == 403
@@ -294,7 +294,7 @@ def test_http_scopes_are_enforced_per_route(api_client, monkeypatch):
     # Agent key can call the agent (valid key also satisfies the site-origin guard).
     answer = client.post(
         "/agent/chat",
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
         headers={"X-API-Key": agent_key},
     )
     assert answer.status_code == 200
@@ -390,7 +390,7 @@ def test_audit_logs_sensitive_calls_and_refusals_without_secrets(api_client, mon
     caplog.clear()
     refused = client.post(
         "/agent/chat",
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
         headers={"Origin": "https://evil.example"},
     )
     assert refused.status_code == 403
@@ -435,7 +435,7 @@ def test_daily_token_budget_blocks_agent_once_exhausted(api_client, monkeypatch)
     provider = FakeProvider(total_tokens=120)
     monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "fake-model"))
 
-    first = client.post("/agent/chat", json={"message": "Bonjour"}, headers={"Origin": LIVE})
+    first = client.post("/agent/chat", json={"message": "Quel est le PIB du Ghana ?"}, headers={"Origin": LIVE})
     assert first.status_code == 200
     assert budget.used_today() == 120
     assert budget.is_exceeded()
@@ -470,7 +470,7 @@ def test_llm_success_records_tokens_into_budget(api_client, monkeypatch):
     client, agent_route = api_client
     provider = FakeProvider(total_tokens=42)
     monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "fake-model"))
-    assert client.post("/agent/chat", json={"message": "Bonjour"}, headers={"Origin": LIVE}).status_code == 200
+    assert client.post("/agent/chat", json={"message": "Quel est le PIB du Ghana ?"}, headers={"Origin": LIVE}).status_code == 200
     assert budget.used_today() >= 42
 
 
@@ -616,7 +616,7 @@ def test_json_responses_are_gzipped_but_sse_is_not(api_client, monkeypatch):
     monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "fake-model"))
     stream = client.post(
         "/agent/chat/stream",
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
         headers={"Origin": LIVE, "Accept-Encoding": "gzip"},
     )
     assert stream.status_code == 200
@@ -643,7 +643,7 @@ def test_metrics_endpoint_exposes_http_cache_llm_and_budget_series(api_client, m
     provider = FakeProvider(total_tokens=77)
     monkeypatch.setattr(agent_route, "get_llm", lambda: (provider, "fake-model"))
     assert client.get("/countries", headers={"X-Request-ID": "req-metrics-1"}).status_code == 200
-    assert client.post("/agent/chat", json={"message": "Bonjour"}, headers={"Origin": LIVE}).status_code == 200
+    assert client.post("/agent/chat", json={"message": "Quel est le PIB du Ghana ?"}, headers={"Origin": LIVE}).status_code == 200
 
     response = client.get("/metrics")
     assert response.status_code == 200

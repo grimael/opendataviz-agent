@@ -131,6 +131,8 @@ export interface ChatRequest {
   conversation_id?: string;
   /** Opaque per-browser-session token isolating server-side memory. */
   session_token?: string;
+  /** Opt-in progressive SSE: safe sentences stream while the model writes. */
+  progressive?: boolean;
 }
 
 export interface ChatResponse {
@@ -144,6 +146,7 @@ export interface ChatResponse {
 
 export type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "replace"; text: string }
   | { type: "tool"; name: string }
   | { type: "chart"; chart: ChartSpec }
   | { type: "heartbeat" }

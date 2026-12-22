@@ -33,9 +33,11 @@ from .guard import prepare_tool_payload
 from .language import Language, resolve_language
 from .prompts import FALLBACK_REPLIES, clarification_prompt, system_prompt
 from .schemas import SchemaValidationError, validate_chart_spec, validate_tool_decision
+from .smalltalk import smalltalk_reply
 
 GRAPH_NODES: tuple[str, ...] = (
     "prepare",
+    "smalltalk",
     "clarify",
     "llm_step",
     "execute_tools",
@@ -49,6 +51,7 @@ class AgentGraphState(TypedDict, total=False):
     client_seed: list[Any]
     language: Language
     ambiguous_mentions: list[Any]
+    smalltalk_reply: str | None
     messages: list[LLMMessage]
     round_index: int
     last_message: LLMMessage | None
@@ -92,6 +95,18 @@ def build_agent_graph(
             effective_history,
         )
         runner.language = language
+
+        # Greetings, thanks and "what can you do?" are answered instantly
+        # without an LLM call: no latency, no grounding fallback.
+        instant = smalltalk_reply(request.message, language)
+        if instant is not None:
+            return {
+                "effective_history": list(effective_history),
+                "client_seed": list(client_seed),
+                "language": language,
+                "ambiguous_mentions": [],
+                "smalltalk_reply": instant,
+            }
 
         mentions = find_ambiguous_mentions(runner.conn, request.message)
         if mentions:
@@ -140,6 +155,23 @@ def build_agent_graph(
             "tool_calls_used": 0,
         }
 
+    def smalltalk(state: AgentGraphState) -> dict[str, Any]:
+        _notify("smalltalk")
+        reply = state["smalltalk_reply"] or ""
+        language = state["language"]
+        check_cancel(runner.cancel_event)
+        runner._emit({"type": "delta", "text": reply})
+        runner._record_turn(reply, state["client_seed"])
+        return {
+            "final_reply": reply,
+            "emit_chunks": [],
+            "result": agent_result_cls(
+                reply=reply,
+                conversation_id=runner.request.conversation_id,
+                language=language,
+            ),
+        }
+
     def clarify(state: AgentGraphState) -> dict[str, Any]:
         _notify("clarify")
         language = state["language"]
@@ -165,7 +197,26 @@ def build_agent_graph(
         check_cancel(runner.cancel_event)
         messages = state["messages"]
         if runner.streaming:
-            completion, chunks = runner._stream_round(messages)
+            if runner.progressive:
+                references = build_references(
+                    state["tool_results"],
+                    state["tool_args"],
+                    question=runner.request.message,
+                )
+                completion, chunks = runner._stream_round(
+                    messages, references=references
+                )
+                gate = runner.last_stream_gate
+                if (
+                    completion.message.tool_calls
+                    and gate is not None
+                    and gate.emitted_chars
+                ):
+                    # A preamble streamed before tool calls is replaced once
+                    # the tool runs; the final round starts from a clean text.
+                    runner._emit({"type": "replace", "text": ""})
+            else:
+                completion, chunks = runner._stream_round(messages)
         else:
             completion = runner._complete(
                 messages,
@@ -290,6 +341,7 @@ def build_agent_graph(
         language = state["language"]
         warnings = list(state["warnings"])
         raw_reply = (msg.content if msg is not None else "") or ""
+        raw_text = raw_reply
         if not raw_reply.strip():
             raw_reply = FALLBACK_REPLIES[language]
             chunks = []
@@ -301,7 +353,18 @@ def build_agent_graph(
         final_reply = runner._ground_reply(
             state["messages"], raw_reply, references, warnings
         )
-        if final_reply == raw_reply and chunks:
+        gate = runner.last_stream_gate
+        if runner.progressive and gate is not None:
+            if final_reply == raw_reply and raw_reply == raw_text and raw_text.strip():
+                tail = gate.finish()
+                if tail:
+                    runner._emit({"type": "delta", "text": tail})
+            else:
+                # Grounded prefix sentences may already be visible; replace
+                # them atomically with the authoritative final answer.
+                runner._emit({"type": "replace", "text": final_reply})
+            emit_chunks: list[str] = []
+        elif final_reply == raw_reply and chunks:
             emit_chunks = chunks
         else:
             emit_chunks = [final_reply] if final_reply else []
@@ -327,6 +390,8 @@ def build_agent_graph(
         return {"result": result}
 
     def route_after_prepare(state: AgentGraphState) -> str:
+        if state.get("smalltalk_reply"):
+            return "smalltalk"
         return "clarify" if state.get("ambiguous_mentions") else "llm_step"
 
     def route_after_llm(state: AgentGraphState) -> str:
@@ -342,6 +407,7 @@ def build_agent_graph(
 
     graph = StateGraph(AgentGraphState)
     graph.add_node("prepare", prepare)
+    graph.add_node("smalltalk", smalltalk)
     graph.add_node("clarify", clarify)
     graph.add_node("llm_step", llm_step)
     graph.add_node("execute_tools", execute_tools)
@@ -352,8 +418,9 @@ def build_agent_graph(
     graph.add_conditional_edges(
         "prepare",
         route_after_prepare,
-        {"clarify": "clarify", "llm_step": "llm_step"},
+        {"smalltalk": "smalltalk", "clarify": "clarify", "llm_step": "llm_step"},
     )
+    graph.add_edge("smalltalk", END)
     graph.add_edge("clarify", END)
     graph.add_conditional_edges(
         "llm_step",

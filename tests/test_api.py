@@ -842,7 +842,7 @@ def test_agent_chat_error_is_normalized_and_hides_key_and_provider_body(
             "Origin": "https://opendataviz.onrender.com",
             "X-Request-ID": "req-route-error",
         },
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
     )
 
     assert response.status_code == 429
@@ -878,7 +878,7 @@ def test_agent_stream_error_is_normalized_and_hides_provider_details(
             "Origin": "https://opendataviz.onrender.com",
             "X-Request-ID": "req-route-stream-error",
         },
-        json={"message": "Bonjour"},
+        json={"message": "Quel est le PIB du Ghana ?"},
     )
 
     assert response.status_code == 200

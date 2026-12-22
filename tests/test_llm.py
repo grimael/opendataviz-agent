@@ -895,3 +895,78 @@ def test_groq_complete_forwards_response_schema_as_json_schema_format():
         [LLMMessage(role="user", content="bonjour")]
     )
     assert "response_format" not in plain.completions.calls[0]
+
+
+# --- Gemini thinking level (latency) ---------------------------------------
+
+def test_gemini_thinking_level_is_forwarded_and_configurable(monkeypatch):
+    fake = FakeGeminiClient([gemini_text("ok")])
+    provider = GeminiProvider(
+        api_key="key", model="gemini-3.5-flash-lite", client=fake, thinking_level="low"
+    )
+    provider.complete([LLMMessage(role="user", content="Bonjour")])
+    config = fake.models.calls[0]["config"]
+    assert config.thinking_config.thinking_level == types.ThinkingLevel.LOW
+    assert config.thinking_config.include_thoughts is False
+
+    # No thinking config when disabled.
+    plain = FakeGeminiClient([gemini_text("ok")])
+    GeminiProvider(api_key="key", model="m", client=plain, thinking_level=None).complete(
+        [LLMMessage(role="user", content="Bonjour")]
+    )
+    assert plain.models.calls[0]["config"].thinking_config is None
+
+    # Environment setting drives get_llm() (default low, off disables).
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = None
+
+    monkeypatch.setattr(llm.genai, "Client", FakeClient)
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    provider, _ = get_llm()
+    assert provider.thinking_level == "low"
+    clear_llm_cache()
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "off")
+    provider, _ = get_llm()
+    assert provider.thinking_level is None
+    clear_llm_cache()
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "nonsense")
+    provider, _ = get_llm()
+    assert provider.thinking_level == "low"
+
+
+def test_gemini_retries_without_thinking_when_model_rejects_it():
+    fake = FakeGeminiClient(
+        [
+            api_error(400, detail="thinking_level is not supported for this model"),
+            gemini_text("ok"),
+        ]
+    )
+    provider = GeminiProvider(
+        api_key="key", model="gemini-old", client=fake, thinking_level="low"
+    )
+    completion = provider.complete([LLMMessage(role="user", content="Bonjour")])
+    assert completion.message.content == "ok"
+    assert fake.models.calls[0]["config"].thinking_config is not None
+    assert fake.models.calls[1]["config"].thinking_config is None
+    assert provider.thinking_level == "low"
+    assert provider._thinking_disabled is True
+
+    # Streaming path: rejection before the first chunk also retries plain.
+    stream_fake = FakeGeminiClient(
+        [
+            api_error(400, detail="thinking is not supported"),
+            [gemini_text("Bonjour")],
+        ]
+    )
+    stream_provider = GeminiProvider(
+        api_key="key", model="gemini-old", client=stream_fake, thinking_level="low"
+    )
+    events = list(
+        stream_provider.stream([LLMMessage(role="user", content="Bonjour")])
+    )
+    assert [e.text_delta for e in events if e.text_delta] == ["Bonjour"]
+    assert stream_fake.models.calls[1]["config"].thinking_config is None

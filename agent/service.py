@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -88,6 +89,9 @@ class AgentRequest:
     # Opaque client session token: isolates server memory between browser
     # sessions even when a conversation id is reused or guessed.
     memory_scope: str | None = None
+    # Opt-in progressive SSE: complete grounded sentences are emitted while
+    # the model is still writing; ``replace`` covers corrections at the end.
+    progressive: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +228,52 @@ def _split_chunks(text: str, size: int = 400) -> list[str]:
     return [text[index : index + size] for index in range(0, len(text), size)]
 
 
+_SENTENCE_BOUNDARY = re.compile(r"[.!?\u2026;](?:[\"'\u00bb)\]]*)\s+|\n+")
+
+
+class _SafeStreamGate:
+    """Release only complete sentences whose numbers already match references.
+
+    This keeps the numeric-grounding guarantee while letting prose reach the
+    browser before the model finishes. Once an ungrounded number is seen the
+    gate closes for the rest of the round: the caller then emits a single
+    ``replace`` event with the corrected/fallback reply.
+    """
+
+    def __init__(self, references: Any) -> None:
+        self._references = references
+        self._buffer = ""
+        self.blocked = False
+        self.emitted_chars = 0
+
+    def feed(self, text: str) -> str:
+        if self.blocked or not text:
+            return ""
+        self._buffer += text
+        out: list[str] = []
+        while not self.blocked:
+            match = _SENTENCE_BOUNDARY.search(self._buffer)
+            if match is None:
+                break
+            segment = self._buffer[: match.end()]
+            if not validate_reply(segment, self._references).grounded:
+                self.blocked = True
+                break
+            out.append(segment)
+            self._buffer = self._buffer[match.end() :]
+        released = "".join(out)
+        self.emitted_chars += len(released)
+        return released
+
+    def finish(self) -> str:
+        """Return the un-emitted tail of an already validated grounded reply."""
+        tail = "" if self.blocked else self._buffer
+        self._buffer = ""
+        if tail:
+            self.emitted_chars += len(tail)
+        return tail
+
+
 class _Runner:
     def __init__(
         self,
@@ -248,6 +298,8 @@ class _Runner:
         self.emit = emit
         self.cancel_event = cancel_event
         self.streaming = streaming
+        self.progressive = bool(request.progressive) and streaming
+        self.last_stream_gate: _SafeStreamGate | None = None
         scope = (request.memory_scope or "").strip()
         if scope and not is_valid_session_id(scope):
             raise ValueError("invalid memory_scope")
@@ -320,9 +372,17 @@ class _Runner:
     def _stream_round(
         self,
         messages: list[LLMMessage],
+        *,
+        references: Any = None,
     ) -> tuple[Any, list[str]]:
         chunks: list[str] = []
         completion = None
+        gate = (
+            _SafeStreamGate(references)
+            if self.progressive and references is not None
+            else None
+        )
+        self.last_stream_gate = gate
         _check_cancel(self.cancel_event)
         try:
             for event in self.provider.stream(
@@ -335,6 +395,10 @@ class _Runner:
                 _check_cancel(self.cancel_event)
                 if event.text_delta:
                     chunks.append(event.text_delta)
+                    if gate is not None:
+                        safe = gate.feed(event.text_delta)
+                        if safe:
+                            self._emit({"type": "delta", "text": safe})
                 if event.completion is not None:
                     completion = event.completion
         except AgentCancelled:

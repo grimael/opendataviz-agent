@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 790" width="1600" height="790" role="img" aria-labelledby="slTitle slDesc">
+  <title id="slTitle">Cycle de vie des snapshots versionnés</title>
+  <desc id="slDesc">Staging, candidat, publication atomique via current.json, service API en lecture seule validée par checksums, rollback et rétention.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-12%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadowSm" x="-12%" y="-12%" width="124%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/>
+    </marker>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+  <style>
+    .t { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif; fill: #0F172A; }
+    .title { font-size: 30px; font-weight: 800; letter-spacing: -0.6px; }
+    .sub { font-size: 15px; fill: #64748B; }
+    .label { font-size: 12px; font-weight: 800; letter-spacing: 1.3px; }
+    .h { font-size: 14.5px; font-weight: 800; }
+    .hs { font-size: 12.5px; font-weight: 700; }
+    .b { font-size: 12px; fill: #475569; }
+    .s { font-size: 11px; fill: #64748B; }
+    .mono { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11px; fill: #334155; }
+    .monoD { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 12px; fill: #CBD5E1; }
+    .tag { font-size: 10px; font-weight: 800; letter-spacing: 0.5px; }
+  </style>
+
+  <rect width="1600" height="790" fill="#F6F8FC"/>
+  <rect width="1600" height="790" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <rect x="48" y="36" width="46" height="46" rx="13" fill="#0F172A"/>
+  <text x="71" y="67" text-anchor="middle" class="t" style="font-size:16px;font-weight:800;fill:#FFFFFF">OV</text>
+  <text x="110" y="58" class="t title">Snapshots versionnés — publier sans jamais casser le service</text>
+  <text x="110" y="82" class="t sub">Un snapshot est immuable ; current.json est l'unique point de commit. L'API valide manifeste et checksums avant chaque lecture.</text>
+  <rect x="1248" y="42" width="304" height="38" rx="19" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadowSm)"/>
+  <circle cx="1272" cy="61" r="5" fill="#16A34A"/>
+  <text x="1286" y="66" class="t" style="font-size:12.5px;font-weight:700;fill:#334155">rollback en une commande · rétention 5</text>
+
+  <!-- Step 1 -->
+  <g filter="url(#shadow)">
+    <rect x="48" y="128" width="276" height="302" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="48" y="128" width="276" height="46" rx="18" fill="#F1F5F9"/>
+  <rect x="48" y="156" width="276" height="18" fill="#F1F5F9"/>
+  <rect x="66" y="140" width="30" height="22" rx="7" fill="#64748B"/>
+  <text x="81" y="156" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">01</text>
+  <text x="106" y="156" class="t h">Staging</text>
+  <rect x="66" y="190" width="240" height="30" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="78" y="210" class="t mono">.staging-&lt;version&gt;/</text>
+  <text x="66" y="246" class="t b">Écrit côte à côte :</text>
+  <text x="66" y="266" class="t mono">warehouse.duckdb</text>
+  <text x="66" y="284" class="t mono">exports/ · 6 JSON</text>
+  <text x="66" y="302" class="t mono">manifest.json</text>
+  <text x="66" y="334" class="t b">sha256 calculé pour chaque</text>
+  <text x="66" y="351" class="t b">fichier ; statut</text>
+  <text x="66" y="368" class="t b">manifest = <tspan style="font-weight:700;fill:#475569">candidate</tspan>.</text>
+  <rect x="66" y="386" width="150" height="26" rx="13" fill="#F1F5F9"/>
+  <text x="141" y="403" text-anchor="middle" class="t tag" style="fill:#475569">RIEN N'EST ENCORE SERVI</text>
+
+  <!-- arrow 1->2 -->
+  <line x1="326" y1="280" x2="346" y2="280" stroke="#94A3B8" stroke-width="2.4" marker-end="url(#arrow)"/>
+
+  <!-- Step 2 -->
+  <g filter="url(#shadow)">
+    <rect x="352" y="128" width="276" height="302" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="352" y="128" width="276" height="46" rx="18" fill="#EFF6FF"/>
+  <rect x="352" y="156" width="276" height="18" fill="#EFF6FF"/>
+  <rect x="370" y="140" width="30" height="22" rx="7" fill="#2563EB"/>
+  <text x="385" y="156" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">02</text>
+  <text x="410" y="156" class="t h">Candidat</text>
+  <rect x="370" y="190" width="240" height="30" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="382" y="210" class="t mono">&lt;version&gt;/</text>
+  <text x="370" y="246" class="t b">Renommage atomique du dossier</text>
+  <text x="370" y="263" class="t b">de staging vers sa version datée</text>
+  <text x="370" y="285" class="t mono">20261222T004307674685Z</text>
+  <text x="370" y="316" class="t b">Manifeste relu et validé :</text>
+  <text x="370" y="336" class="t b">schéma v1, statut, checksums,</text>
+  <text x="370" y="353" class="t b">métadonnées qualité.</text>
+  <rect x="370" y="386" width="150" height="26" rx="13" fill="#DBEAFE"/>
+  <text x="445" y="403" text-anchor="middle" class="t tag" style="fill:#1D4ED8">CANDIDAT NON COURANT</text>
+
+  <!-- arrow 2->3 -->
+  <line x1="630" y1="280" x2="650" y2="280" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 3 : publish -->
+  <g filter="url(#shadow)">
+    <rect x="656" y="128" width="330" height="302" rx="18" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.6"/>
+  </g>
+  <rect x="656" y="128" width="330" height="46" rx="18" fill="#CCFBF1"/>
+  <rect x="656" y="156" width="330" height="18" fill="#CCFBF1"/>
+  <rect x="674" y="140" width="30" height="22" rx="7" fill="#0D9488"/>
+  <text x="689" y="156" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">03</text>
+  <text x="714" y="156" class="t h">Publication atomique</text>
+  <text x="674" y="200" class="t b">1 · Copie des 6 JSON vers</text>
+  <text x="674" y="217" class="t b"><tspan class="mono" style="fill:#0F172A">DASHBOARD_DATA_DIR</tspan> : remplacement</text>
+  <text x="674" y="234" class="t b">fichier par fichier, sauvegarde puis</text>
+  <text x="674" y="251" class="t b">restauration en cas d'échec.</text>
+  <text x="674" y="276" class="t b">2 · Manifeste : statut → <tspan style="font-weight:700;fill:#0F766E">published</tspan>.</text>
+  <text x="674" y="302" class="t b">3 · Remplacement de <tspan class="mono" style="fill:#0F172A">current.json</tspan></text>
+  <text x="674" y="319" class="t b">(version + sha256 DuckDB) :</text>
+  <text x="674" y="342" class="t" style="font-size:12.5px;font-weight:800;fill:#0F766E">point de commit unique.</text>
+  <rect x="674" y="366" width="96" height="26" rx="13" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="722" y="383" text-anchor="middle" class="t tag" style="fill:#0F766E">6 JSON</text>
+  <rect x="778" y="366" width="96" height="26" rx="13" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="826" y="383" text-anchor="middle" class="t tag" style="fill:#0F766E">DUCKDB</text>
+  <rect x="882" y="366" width="86" height="26" rx="13" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="925" y="383" text-anchor="middle" class="t tag" style="fill:#0F766E">MANIFEST</text>
+  <text x="674" y="414" class="t s">Une panne avant la bascule laisse l'ancien jeu intact.</text>
+
+  <!-- arrow 3->4 -->
+  <line x1="988" y1="280" x2="1008" y2="280" stroke="#0D9488" stroke-width="2.4" marker-end="url(#arrowTeal)"/>
+
+  <!-- Step 4 -->
+  <g filter="url(#shadow)">
+    <rect x="1014" y="128" width="276" height="302" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="1014" y="128" width="276" height="46" rx="18" fill="#EFF6FF"/>
+  <rect x="1014" y="156" width="276" height="18" fill="#EFF6FF"/>
+  <rect x="1032" y="140" width="30" height="22" rx="7" fill="#2563EB"/>
+  <text x="1047" y="156" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">04</text>
+  <text x="1072" y="156" class="t h">Service</text>
+  <text x="1032" y="200" class="t b">L'API lit <tspan class="mono" style="fill:#0F172A">current.json</tspan>,</text>
+  <text x="1032" y="217" class="t b">valide le manifeste et les</text>
+  <text x="1032" y="234" class="t b">checksums, puis ouvre</text>
+  <text x="1032" y="251" class="t b">DuckDB en lecture seule.</text>
+  <text x="1032" y="276" class="t b">Résolution en cache par version,</text>
+  <text x="1032" y="293" class="t b">invalidée dès que le pointeur</text>
+  <text x="1032" y="310" class="t b">change (publication ou rollback).</text>
+  <text x="1032" y="334" class="t b">Cache de réponses GET indexé</text>
+  <text x="1032" y="351" class="t b">par version + checksum.</text>
+  <rect x="1032" y="374" width="240" height="38" rx="10" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="1046" y="390" class="t s" style="font-weight:700;fill:#166534">/health · /v1/meta exposent</text>
+  <text x="1046" y="405" class="t s">version, date, checksum court.</text>
+
+  <!-- arrow 4->5 -->
+  <line x1="1294" y1="280" x2="1314" y2="280" stroke="#94A3B8" stroke-width="2.4" marker-end="url(#arrow)"/>
+
+  <!-- Step 5 -->
+  <g filter="url(#shadow)">
+    <rect x="1320" y="128" width="232" height="302" rx="18" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="1320" y="128" width="232" height="46" rx="18" fill="#FFFBEB"/>
+  <rect x="1320" y="156" width="232" height="18" fill="#FFFBEB"/>
+  <rect x="1338" y="140" width="30" height="22" rx="7" fill="#D97706"/>
+  <text x="1353" y="156" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">05</text>
+  <text x="1378" y="156" class="t h">Rollback &amp; rétention</text>
+  <rect x="1336" y="188" width="200" height="46" rx="9" fill="#0F172A"/>
+  <text x="1346" y="205" class="t mono" style="fill:#CBD5E1">python -m pipeline.main</text>
+  <text x="1346" y="223" class="t mono" style="fill:#FCD34D">rollback &lt;version&gt;</text>
+  <text x="1338" y="256" class="t b">Revalide la cible puis</text>
+  <text x="1338" y="273" class="t b">rebascule current.json</text>
+  <text x="1338" y="290" class="t b">et les 6 JSON.</text>
+  <text x="1338" y="314" class="t b">Corrompu, incomplet,</text>
+  <text x="1338" y="331" class="t b">failed ou inconnu : refusé.</text>
+  <rect x="1338" y="350" width="196" height="64" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1350" y="368" class="t s" style="font-weight:700;fill:#92400E">RÉTENTION</text>
+  <text x="1350" y="385" class="t s">5 derniers publiés (0 = illimité)</text>
+  <text x="1350" y="401" class="t s">candidats / failed nettoyés</text>
+
+  <!-- Bottom left: failure modes -->
+  <g filter="url(#shadow)">
+    <rect x="48" y="456" width="740" height="290" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="72" y="478" width="4" height="16" rx="2" fill="#DC2626"/>
+  <text x="86" y="491" class="t label" fill="#DC2626">EN CAS DE PANNE — L'ANCIEN JEU RESTE SERVI</text>
+
+  <rect x="72" y="510" width="692" height="66" rx="12" fill="#FEF2F2" stroke="#FECACA"/>
+  <circle cx="96" cy="536" r="5" fill="#DC2626"/>
+  <text x="110" y="541" class="t hs">Panne pendant l'export</text>
+  <text x="110" y="561" class="t s">manifest.json passe en failed ; le snapshot courant et les 6 JSON publiés ne bougent pas.</text>
+
+  <rect x="72" y="590" width="692" height="66" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
+  <circle cx="96" cy="616" r="5" fill="#D97706"/>
+  <text x="110" y="621" class="t hs">Panne pendant la bascule</text>
+  <text x="110" y="641" class="t s">Les JSON sauvegardés sont restaurés fichier par fichier ; current.json n'est pas remplacé.</text>
+
+  <rect x="72" y="670" width="692" height="60" rx="12" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <circle cx="96" cy="694" r="5" fill="#2563EB"/>
+  <text x="110" y="699" class="t hs">Pointeur corrompu, checksum erroné, snapshot incomplet</text>
+  <text x="110" y="717" class="t s">L'API répond 503 et ne sert jamais un snapshot invalide. Sans pointeur, repli sur data/warehouse.duckdb.</text>
+
+  <!-- Bottom right: tree -->
+  <g filter="url(#shadow)">
+    <rect x="812" y="456" width="740" height="290" rx="20" fill="#0F172A"/>
+  </g>
+  <circle cx="844" cy="488" r="5" fill="#22C55E"/>
+  <text x="858" y="493" class="t" style="font-size:12px;font-weight:800;letter-spacing:1.2px;fill:#94A3B8">SUR DISQUE — data/snapshots/</text>
+  <text x="844" y="530" class="t monoD">data/snapshots/</text>
+  <text x="844" y="552" class="t monoD">├── current.json               <tspan style="fill:#64748B"># pointeur atomique : version + sha256</tspan></text>
+  <text x="844" y="574" class="t monoD">└── 20261222T004307674685Z/</text>
+  <text x="844" y="596" class="t monoD">    ├── manifest.json          <tspan style="fill:#64748B"># schema_version, statut, 7 sha256, qualité</tspan></text>
+  <text x="844" y="618" class="t monoD">    ├── warehouse.duckdb       <tspan style="fill:#64748B"># entrepôt exact du snapshot</tspan></text>
+  <text x="844" y="640" class="t monoD">    └── exports/</text>
+  <text x="844" y="662" class="t monoD">        ├── indicators.json</text>
+  <text x="844" y="684" class="t monoD">        ├── country_profiles.json</text>
+  <text x="844" y="706" class="t monoD">        ├── rankings.json  ·  summary_stats.json</text>
+  <text x="844" y="728" class="t monoD">        └── projections.json  ·  quality_report.json</text>
+</svg>

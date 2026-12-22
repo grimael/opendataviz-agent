@@ -1,0 +1,327 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1120" width="1600" height="1120" role="img" aria-labelledby="archTitle archDesc">
+  <title id="archTitle">Architecture globale d'OpenDataViz Agent</title>
+  <desc id="archDesc">Sources officielles vers le pipeline quotidien, le snapshot versionné, puis le dashboard et l'API FastAPI avec le copilote IA et le frontend Next.js.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-12%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadowSm" x="-12%" y="-12%" width="124%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#D97706"/>
+    </marker>
+    <linearGradient id="cobalt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14B8A6"/><stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F59E0B"/><stop offset="1" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#6D28D9"/>
+    </linearGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+  <style>
+    .t { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif; fill: #0F172A; }
+    .title { font-size: 30px; font-weight: 800; letter-spacing: -0.6px; }
+    .sub { font-size: 15px; fill: #64748B; }
+    .label { font-size: 12px; font-weight: 800; letter-spacing: 1.3px; }
+    .h { font-size: 14.5px; font-weight: 700; }
+    .hs { font-size: 13px; font-weight: 700; }
+    .b { font-size: 12px; fill: #475569; }
+    .s { font-size: 11px; fill: #64748B; }
+    .mono { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11.5px; fill: #334155; }
+    .pill { font-size: 13px; font-weight: 600; fill: #1E293B; }
+    .num { font-size: 11px; font-weight: 800; fill: #FFFFFF; }
+  </style>
+
+  <rect width="1600" height="1120" fill="#F6F8FC"/>
+  <rect width="1600" height="1120" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <rect x="48" y="36" width="46" height="46" rx="13" fill="#0F172A"/>
+  <text x="71" y="67" text-anchor="middle" class="t" style="font-size:16px;font-weight:800;fill:#FFFFFF">OV</text>
+  <text x="110" y="58" class="t title">OpenDataViz Agent — Architecture globale</text>
+  <text x="110" y="82" class="t sub">Un dépôt, un entrepôt versionné, deux consommateurs : dashboard JSON et API + copilote IA.</text>
+  <rect x="1228" y="42" width="324" height="38" rx="19" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadowSm)"/>
+  <circle cx="1252" cy="61" r="5" fill="#16A34A"/>
+  <text x="1266" y="66" class="t" style="font-size:12.5px;font-weight:700;fill:#334155">1 dépôt · 1 entrepôt · 2 consommateurs</text>
+
+  <!-- Layer 1: sources -->
+  <rect x="48" y="110" width="1504" height="114" rx="20" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+  <rect x="72" y="128" width="4" height="16" rx="2" fill="#2563EB"/>
+  <text x="86" y="141" class="t label" fill="#2563EB">01 · SOURCES OFFICIELLES</text>
+  <text x="1528" y="141" text-anchor="end" class="t s">11 connecteurs · données brutes conservées et réversibles</text>
+  <g>
+    <g transform="translate(66,156)">
+      <rect width="136" height="44" rx="12" fill="#EFF6FF" stroke="#BFDBFE"/>
+      <circle cx="18" cy="22" r="4.5" fill="#2563EB"/><text x="30" y="26.5" class="t pill">Banque mondiale</text>
+    </g>
+    <g transform="translate(214,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">FMI WEO</text>
+    </g>
+    <g transform="translate(362,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">FAOSTAT</text>
+    </g>
+    <g transform="translate(510,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">ILOSTAT</text>
+    </g>
+    <g transform="translate(658,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">UNESCO</text>
+    </g>
+    <g transform="translate(806,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">UNICEF</text>
+    </g>
+    <g transform="translate(954,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">OMS</text>
+    </g>
+    <g transform="translate(1102,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">UIT</text>
+    </g>
+    <g transform="translate(1250,156)">
+      <rect width="136" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">BAD</text>
+    </g>
+    <g transform="translate(1398,156)">
+      <rect width="130" height="44" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+      <circle cx="18" cy="22" r="4.5" fill="#0D9488"/><text x="30" y="26.5" class="t pill">UN Comtrade</text>
+    </g>
+  </g>
+  <line x1="800" y1="224" x2="800" y2="250" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 2: pipeline -->
+  <rect x="48" y="256" width="1504" height="208" rx="20" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+  <rect x="72" y="274" width="4" height="16" rx="2" fill="#7C3AED"/>
+  <text x="86" y="287" class="t label" fill="#7C3AED">02 · PIPELINE QUOTIDIEN</text>
+  <text x="1528" y="287" text-anchor="end" class="t s">Python · dbt · Dagster · 06:00 UTC</text>
+
+  <!-- step cards -->
+  <g>
+    <g transform="translate(66,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#2563EB"/><text x="29" y="29.5" text-anchor="middle" class="t num">01</text>
+      <text x="14" y="58" class="t h">Extraction</text>
+      <text x="14" y="78" class="t b">11 sources officielles</text>
+      <text x="14" y="95" class="t b">validation &amp; nettoyage</text>
+      <text x="14" y="116" class="t mono">ingest/</text>
+    </g>
+    <g transform="translate(276,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#2563EB"/><text x="29" y="29.5" text-anchor="middle" class="t num">02</text>
+      <text x="14" y="58" class="t h">Brut réversible</text>
+      <text x="14" y="78" class="t b">JSON / CSV horodatés</text>
+      <text x="14" y="95" class="t b">rejeu sans re-télécharger</text>
+      <text x="14" y="116" class="t mono">data/raw/</text>
+    </g>
+    <g transform="translate(486,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#7C3AED"/><text x="29" y="29.5" text-anchor="middle" class="t num">03</text>
+      <text x="14" y="58" class="t h">dbt sur DuckDB</text>
+      <text x="14" y="78" class="t b">staging (10 sources)</text>
+      <text x="14" y="95" class="t b">intermediate → mart</text>
+      <text x="14" y="116" class="t mono">transform/</text>
+    </g>
+    <g transform="translate(696,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#0D9488"/><text x="29" y="29.5" text-anchor="middle" class="t num">04</text>
+      <text x="14" y="58" class="t h">Entrepôt DuckDB</text>
+      <text x="14" y="78" class="t b">schéma en étoile</text>
+      <text x="14" y="95" class="t b">faits + dimensions</text>
+      <text x="14" y="116" class="t mono">data/warehouse.duckdb</text>
+    </g>
+    <g transform="translate(906,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#D97706"/><text x="29" y="29.5" text-anchor="middle" class="t num">05</text>
+      <text x="14" y="58" class="t h">Imputation KNN</text>
+      <text x="14" y="78" class="t b">par pôle, k = 5</text>
+      <text x="14" y="95" class="t b">drapeau is_imputed</text>
+      <text x="14" y="116" class="t mono">pipeline/imputation.py</text>
+    </g>
+    <g transform="translate(1116,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#D97706"/><text x="29" y="29.5" text-anchor="middle" class="t num">06</text>
+      <text x="14" y="58" class="t h">Projections</text>
+      <text x="14" y="78" class="t b">4 modèles · backtest</text>
+      <text x="14" y="95" class="t b">horizon 5 ans · fiabilité</text>
+      <text x="14" y="116" class="t mono">pipeline/projection.py</text>
+    </g>
+    <g transform="translate(1326,306)">
+      <rect width="194" height="134" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="30" height="22" rx="7" fill="#16A34A"/><text x="29" y="29.5" text-anchor="middle" class="t num">07</text>
+      <text x="14" y="58" class="t h">Qualité &amp; export</text>
+      <text x="14" y="78" class="t b">score, anomalies</text>
+      <text x="14" y="95" class="t b">manifeste + checksums</text>
+      <text x="14" y="116" class="t mono">pipeline/export.py</text>
+    </g>
+    <!-- connectors -->
+    <path d="M262,373 L274,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M472,373 L484,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M682,373 L694,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M892,373 L904,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M1102,373 L1114,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M1312,373 L1324,373" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- arrow pipeline -> snapshot -->
+  <line x1="800" y1="464" x2="800" y2="494" stroke="#0D9488" stroke-width="2.4" marker-end="url(#arrowTeal)"/>
+  <text x="814" y="485" class="t s" style="font-weight:700;fill:#0D9488">publication atomique</text>
+
+  <!-- Layer 3: snapshot -->
+  <rect x="280" y="498" width="1040" height="150" rx="20" fill="#F0FDFA" stroke="#99F6E4" filter="url(#shadow)"/>
+  <rect x="304" y="516" width="4" height="16" rx="2" fill="#0D9488"/>
+  <text x="318" y="529" class="t label" fill="#0D9488">03 · SNAPSHOT VERSIONNÉ</text>
+  <text x="1296" y="529" text-anchor="end" class="t s" style="fill:#0F766E">rollback · rétention 5 · manifeste sha256</text>
+  <g>
+    <g transform="translate(302,544)">
+      <rect width="236" height="84" rx="13" fill="#FFFFFF" stroke="#CCFBF1"/>
+      <text x="16" y="28" class="t mono" style="font-weight:700;fill:#0F172A">manifest.json</text>
+      <text x="16" y="48" class="t b">schéma v1 · statut</text>
+      <text x="16" y="65" class="t b">sha256 DuckDB + 6 JSON</text>
+    </g>
+    <g transform="translate(552,544)">
+      <rect width="236" height="84" rx="13" fill="#FFFFFF" stroke="#CCFBF1"/>
+      <text x="16" y="28" class="t mono" style="font-weight:700;fill:#0F172A">warehouse.duckdb</text>
+      <text x="16" y="48" class="t b">entrepôt exact du snapshot</text>
+      <text x="16" y="65" class="t b">lecture seule côté API</text>
+    </g>
+    <g transform="translate(802,544)">
+      <rect width="236" height="84" rx="13" fill="#FFFFFF" stroke="#CCFBF1"/>
+      <text x="16" y="28" class="t mono" style="font-weight:700;fill:#0F172A">exports/ · 6 JSON</text>
+      <text x="16" y="48" class="t b">indicators, profiles, rankings,</text>
+      <text x="16" y="65" class="t b">stats, projections, quality</text>
+    </g>
+    <g transform="translate(1052,544)">
+      <rect width="236" height="84" rx="13" fill="#FFFFFF" stroke="#CCFBF1"/>
+      <text x="16" y="28" class="t mono" style="font-weight:700;fill:#0F172A">current.json</text>
+      <text x="16" y="48" class="t b">pointeur atomique</text>
+      <text x="16" y="65" class="t b">version + sha256 DuckDB</text>
+    </g>
+  </g>
+
+  <!-- branch arrows -->
+  <path d="M470,648 C420,676 300,676 264,704" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrowAmber)"/>
+  <text x="286" y="676" class="t s" style="font-weight:700;fill:#B45309">6 JSON publiés</text>
+  <path d="M1130,648 C1180,676 1290,676 1330,704" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <text x="1206" y="676" class="t s" style="font-weight:700;fill:#1D4ED8">lecture seule + checksums</text>
+
+  <!-- Layer 4: dashboard + API -->
+  <rect x="48" y="710" width="420" height="222" rx="20" fill="#FFFBEB" stroke="#FDE68A" filter="url(#shadow)"/>
+  <rect x="72" y="728" width="4" height="16" rx="2" fill="#D97706"/>
+  <text x="86" y="741" class="t label" fill="#B45309">04 · DASHBOARD</text>
+  <text x="86" y="770" class="t hs">opendataviz-pipeline</text>
+  <text x="86" y="790" class="t b">Dépôt séparé · consomme les 6 JSON</text>
+  <text x="86" y="812" class="t b">Carte 3D de l'Afrique, classements,</text>
+  <text x="86" y="830" class="t b">profils pays, projections, qualité</text>
+  <rect x="86" y="848" width="270" height="30" rx="9" fill="#FFFFFF" stroke="#FDE68A"/>
+  <text x="98" y="867" class="t mono">DASHBOARD_DATA_DIR</text>
+  <rect x="86" y="890" width="180" height="26" rx="13" fill="#FEF3C7"/>
+  <text x="176" y="907" text-anchor="middle" class="t s" style="font-weight:700;fill:#92400E">même base, mêmes méthodes</text>
+
+  <rect x="492" y="710" width="1060" height="222" rx="20" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+  <rect x="516" y="728" width="4" height="16" rx="2" fill="#2563EB"/>
+  <text x="530" y="741" class="t label" fill="#2563EB">05 · API FASTAPI — LECTURE SEULE DU SNAPSHOT COURANT</text>
+  <text x="1528" y="741" text-anchor="end" class="t s">Python 3.12 · Pydantic · SQLGlot · Prometheus</text>
+  <g>
+    <g transform="translate(512,760)">
+      <rect width="192" height="152" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="28" height="28" rx="9" fill="#DBEAFE"/>
+      <path d="M21,28 h14 M28,21 v14" stroke="#2563EB" stroke-width="2.4" stroke-linecap="round"/>
+      <text x="52" y="33" class="t h">REST /v1</text>
+      <text x="14" y="64" class="t b">Indicateurs, pays, séries,</text>
+      <text x="14" y="81" class="t b">projections, intelligence,</text>
+      <text x="14" y="98" class="t b">exports CSV/XLSX/Parquet</text>
+      <text x="14" y="122" class="t s">clés API · scopes · quotas</text>
+      <text x="14" y="139" class="t s">cache indexé par version</text>
+    </g>
+    <g transform="translate(716,760)">
+      <rect width="192" height="152" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="28" height="28" rx="9" fill="#EDE9FE"/>
+      <path d="M21,24 h14 v6 h-7 l-3,4 v-4 h-4 z" fill="none" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round"/>
+      <text x="52" y="33" class="t h">Agent LangGraph</text>
+      <text x="14" y="64" class="t b">19 outils · FR/EN · streaming</text>
+      <text x="14" y="81" class="t b">SSE progressif (delta, replace)</text>
+      <text x="14" y="98" class="t b">small talk instantané</text>
+      <text x="14" y="122" class="t s">grounding numérique strict</text>
+      <text x="14" y="139" class="t s">fallback intelligent sans chiffre</text>
+    </g>
+    <g transform="translate(920,760)">
+      <rect width="192" height="152" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="28" height="28" rx="9" fill="#CCFBF1"/>
+      <path d="M21,33 l5,-12 l5,12 M23,29 h6" fill="none" stroke="#0D9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="33" class="t h">Sémantique</text>
+      <text x="14" y="64" class="t b">alias, résolution pays et</text>
+      <text x="14" y="81" class="t b">indicateurs, ambiguïtés</text>
+      <text x="14" y="98" class="t b">scores, rangs, croissance</text>
+      <text x="14" y="122" class="t s">couche déterministe</text>
+      <text x="14" y="139" class="t s">sans appel LLM</text>
+    </g>
+    <g transform="translate(1124,760)">
+      <rect width="192" height="152" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="28" height="28" rx="9" fill="#FEF3C7"/>
+      <path d="M21,35 v-8 M26,35 v-13 M31,35 v-5" stroke="#D97706" stroke-width="2.4" stroke-linecap="round"/>
+      <text x="52" y="33" class="t h">Visualization</text>
+      <text x="14" y="64" class="t b">15 types de graphiques</text>
+      <text x="14" y="81" class="t b">specs JSON validées v1</text>
+      <text x="14" y="98" class="t b">palettes accessibles</text>
+      <text x="14" y="122" class="t s">recommandation auto</text>
+      <text x="14" y="139" class="t s">mutations conversationnelles</text>
+    </g>
+    <g transform="translate(1328,760)">
+      <rect width="208" height="152" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <rect x="14" y="14" width="28" height="28" rx="9" fill="#DCFCE7"/>
+      <path d="M28,21 l7,3 v6 c0,5 -4,8 -7,9 c-3,-1 -7,-4 -7,-9 v-6 z" fill="none" stroke="#16A34A" stroke-width="2" stroke-linejoin="round"/>
+      <text x="52" y="33" class="t h">Sécurité &amp; ops</text>
+      <text x="14" y="64" class="t b">SQLGlot liste blanche,</text>
+      <text x="14" y="81" class="t b">timeout, 200 lignes max</text>
+      <text x="14" y="98" class="t b">budget tokens, audit JSON</text>
+      <text x="14" y="122" class="t s">/metrics Prometheus</text>
+      <text x="14" y="139" class="t s">/health/live · /health/ready</text>
+    </g>
+  </g>
+
+  <!-- Layer 5: frontend, external, ops -->
+  <path d="M560,952 L560,934" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <rect x="48" y="954" width="560" height="120" rx="20" fill="#FFFFFF" stroke="#BFDBFE" filter="url(#shadow)"/>
+  <rect x="72" y="972" width="4" height="16" rx="2" fill="#2563EB"/>
+  <text x="86" y="985" class="t label" fill="#2563EB">06 · FRONTEND</text>
+  <text x="86" y="1012" class="t hs">Next.js 15 · React 19 · TypeScript · ECharts 6</text>
+  <text x="86" y="1034" class="t b">Chat SSE progressif, graphiques interactifs, exports PNG/SVG/CSV,</text>
+  <text x="86" y="1052" class="t b">copie des réponses, mémoire isolée en sessionStorage, FR/EN, mobile-first.</text>
+  <text x="600" y="1012" text-anchor="end" class="t s" style="font-weight:700;fill:#2563EB">HTTPS · SSE</text>
+
+  <rect x="632" y="954" width="430" height="120" rx="20" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+  <rect x="656" y="972" width="4" height="16" rx="2" fill="#7C3AED"/>
+  <text x="670" y="985" class="t label" fill="#7C3AED">07 · SERVICES EXTERNES</text>
+  <text x="670" y="1012" class="t hs">Gemini · Groq · Wikipédia FR/EN</text>
+  <text x="670" y="1034" class="t b">LLM avec bascule de modèle et thinking low ;</text>
+  <text x="670" y="1052" class="t b">contexte encyclopédique cité avec URL (search_reference).</text>
+
+  <rect x="1086" y="954" width="466" height="120" rx="20" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+  <rect x="1110" y="972" width="4" height="16" rx="2" fill="#16A34A"/>
+  <text x="1124" y="985" class="t label" fill="#16A34A">08 · OPS &amp; OBSERVABILITÉ</text>
+  <text x="1124" y="1012" class="t hs">GitHub Actions · Render · Prometheus</text>
+  <text x="1124" y="1034" class="t b">CI (pytest, dbt, Dagster, audit) · ETL quotidien · keep-alive API ;</text>
+  <text x="1124" y="1052" class="t b">2 services Docker sur Render, logs JSON corrélés par request_id.</text>
+</svg>

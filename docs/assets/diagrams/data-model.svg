@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1010" width="1600" height="1010" role="img" aria-labelledby="dmTitle dmDesc">
+  <title id="dmTitle">Modèle de données d'OpenDataViz Agent</title>
+  <desc id="dmDesc">Schéma en étoile DuckDB : dimensions pays, indicateur et date reliées à la table de faits, projections dérivées, et six exports JSON publiés dans le snapshot versionné.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-12%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadowSm" x="-12%" y="-12%" width="124%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/>
+    </marker>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+  <style>
+    .t { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif; fill: #0F172A; }
+    .title { font-size: 30px; font-weight: 800; letter-spacing: -0.6px; }
+    .sub { font-size: 15px; fill: #64748B; }
+    .label { font-size: 12px; font-weight: 800; letter-spacing: 1.3px; }
+    .h { font-size: 15px; font-weight: 800; }
+    .hs { font-size: 13px; font-weight: 700; }
+    .b { font-size: 12px; fill: #475569; }
+    .s { font-size: 11px; fill: #64748B; }
+    .mono { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11.5px; fill: #334155; }
+    .monoW { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11.5px; fill: #FFFFFF; }
+    .pk { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11px; fill: #1D4ED8; font-weight: 700; }
+    .tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; }
+  </style>
+
+  <rect width="1600" height="1010" fill="#F6F8FC"/>
+  <rect width="1600" height="1010" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <rect x="48" y="36" width="46" height="46" rx="13" fill="#0F172A"/>
+  <text x="71" y="67" text-anchor="middle" class="t" style="font-size:16px;font-weight:800;fill:#FFFFFF">OV</text>
+  <text x="110" y="58" class="t title">Modèle de données — schéma en étoile DuckDB</text>
+  <text x="110" y="82" class="t sub">Cinq tables, un contrat : chaque fait est traçable (source, millésime, imputation) et reproductible.</text>
+  <rect x="1228" y="42" width="324" height="38" rx="19" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadowSm)"/>
+  <circle cx="1252" cy="61" r="5" fill="#16A34A"/>
+  <text x="1266" y="66" class="t" style="font-size:12.5px;font-weight:700;fill:#334155">data/warehouse.duckdb · lecture seule côté API</text>
+
+  <!-- Dim country -->
+  <g filter="url(#shadow)">
+    <rect x="400" y="126" width="420" height="176" rx="18" fill="#FFFFFF" stroke="#BFDBFE"/>
+  </g>
+  <rect x="400" y="126" width="420" height="44" rx="18" fill="#EFF6FF"/>
+  <rect x="400" y="152" width="420" height="18" fill="#EFF6FF"/>
+  <circle cx="426" cy="148" r="5" fill="#2563EB"/>
+  <text x="440" y="153" class="t h">dim_country</text>
+  <rect x="726" y="136" width="78" height="24" rx="12" fill="#DBEAFE"/>
+  <text x="765" y="152" text-anchor="middle" class="t tag" style="fill:#1D4ED8">54 LIGNES</text>
+  <text x="418" y="194" class="t pk">country_key</text>
+  <text x="510" y="194" class="t mono">INTEGER · PK</text>
+  <text x="418" y="214" class="t mono">iso3_code · iso2_code</text>
+  <text x="418" y="234" class="t mono">country_name · region</text>
+  <text x="418" y="254" class="t mono">income_level · capital_city</text>
+  <text x="418" y="274" class="t mono">latitude · longitude</text>
+  <text x="418" y="291" class="t s">Les 54 économies africaines, référentiel unique.</text>
+
+  <!-- Dim indicator -->
+  <g filter="url(#shadow)">
+    <rect x="48" y="384" width="300" height="248" rx="18" fill="#FFFFFF" stroke="#DDD6FE"/>
+  </g>
+  <rect x="48" y="384" width="300" height="44" rx="18" fill="#F5F3FF"/>
+  <rect x="48" y="410" width="300" height="18" fill="#F5F3FF"/>
+  <circle cx="74" cy="406" r="5" fill="#7C3AED"/>
+  <text x="88" y="411" class="t h">dim_indicator</text>
+  <rect x="254" y="394" width="80" height="24" rx="12" fill="#EDE9FE"/>
+  <text x="294" y="410" text-anchor="middle" class="t tag" style="fill:#6D28D9">124 LIGNES</text>
+  <text x="66" y="452" class="t pk">indicator_key</text>
+  <text x="162" y="452" class="t mono">INTEGER · PK</text>
+  <text x="66" y="472" class="t mono">indicator_code</text>
+  <text x="66" y="492" class="t mono">indicator_name</text>
+  <text x="66" y="512" class="t mono">category</text>
+  <text x="66" y="532" class="t mono">unit · short_name</text>
+  <text x="66" y="556" class="t s">96 indicateurs WDI + 28 séries</text>
+  <text x="66" y="572" class="t s">secondaires (FMI, OMS, UIT, BAD…)</text>
+  <text x="66" y="592" class="t s">short_name = clé d'URL et des JSON</text>
+  <text x="66" y="614" class="t s" style="font-weight:700;fill:#6D28D9">10 pôles : Économie, Santé, Éducation…</text>
+
+  <!-- Fact -->
+  <g filter="url(#shadow)">
+    <rect x="400" y="364" width="420" height="268" rx="18" fill="#0F172A"/>
+  </g>
+  <rect x="400" y="364" width="420" height="50" rx="18" fill="#1E293B"/>
+  <rect x="400" y="396" width="420" height="18" fill="#1E293B"/>
+  <circle cx="426" cy="390" r="5" fill="#38BDF8"/>
+  <text x="440" y="395" class="t h" style="fill:#FFFFFF">fact_indicators</text>
+  <rect x="704" y="377" width="100" height="24" rx="12" fill="#0C4A6E"/>
+  <text x="754" y="393" text-anchor="middle" class="t tag" style="fill:#7DD3FC">≈ 170 K LIGNES</text>
+  <text x="418" y="438" class="t" style="font-size:12px;font-weight:700;fill:#7DD3FC">GRAIN : 1 ligne = pays × indicateur × année</text>
+  <text x="418" y="464" class="t monoW">country_key     → dim_country</text>
+  <text x="418" y="484" class="t monoW">indicator_key   → dim_indicator</text>
+  <text x="418" y="504" class="t monoW">date_key        → dim_date</text>
+  <text x="418" y="530" class="t monoW">value · yoy_change</text>
+  <text x="418" y="550" class="t monoW">is_imputed · imputation_method</text>
+  <text x="418" y="570" class="t monoW">extracted_at</text>
+  <text x="418" y="598" class="t" style="font-size:11.5px;fill:#94A3B8">Valeur observée ou imputée (knn / imf) — jamais</text>
+  <text x="418" y="614" class="t" style="font-size:11.5px;fill:#94A3B8">les deux à la fois : le drapeau rend l'origine lisible.</text>
+
+  <!-- Dim date -->
+  <g filter="url(#shadow)">
+    <rect x="892" y="384" width="230" height="248" rx="18" fill="#FFFFFF" stroke="#99F6E4"/>
+  </g>
+  <rect x="892" y="384" width="230" height="44" rx="18" fill="#F0FDFA"/>
+  <rect x="892" y="410" width="230" height="18" fill="#F0FDFA"/>
+  <circle cx="918" cy="406" r="5" fill="#0D9488"/>
+  <text x="932" y="411" class="t h">dim_date</text>
+  <rect x="1052" y="394" width="56" height="24" rx="12" fill="#CCFBF1"/>
+  <text x="1080" y="410" text-anchor="middle" class="t tag" style="fill:#0F766E">95 ANS</text>
+  <text x="910" y="452" class="t pk">date_key</text>
+  <text x="984" y="452" class="t mono">= année</text>
+  <text x="910" y="474" class="t mono">year</text>
+  <text x="910" y="494" class="t mono">decade</text>
+  <text x="910" y="514" class="t mono">is_recent</text>
+  <text x="910" y="546" class="t s">Axe temporel commun :</text>
+  <text x="910" y="562" class="t s">faits 1932 → 2026,</text>
+  <text x="910" y="578" class="t s">projections 2024 → 2031.</text>
+
+  <!-- Projections -->
+  <g filter="url(#shadow)">
+    <rect x="400" y="700" width="420" height="214" rx="18" fill="#FFFFFF" stroke="#FDE68A"/>
+  </g>
+  <rect x="400" y="700" width="420" height="44" rx="18" fill="#FFFBEB"/>
+  <rect x="400" y="726" width="420" height="18" fill="#FFFBEB"/>
+  <circle cx="426" cy="722" r="5" fill="#D97706"/>
+  <text x="440" y="727" class="t h">projections</text>
+  <rect x="684" y="710" width="120" height="24" rx="12" fill="#FEF3C7"/>
+  <text x="744" y="726" text-anchor="middle" class="t tag" style="fill:#92400E">~23 K LIGNES</text>
+  <text x="418" y="768" class="t mono">country_key · indicator_key · year</text>
+  <text x="418" y="790" class="t mono">projected_value · method · mase</text>
+  <text x="418" y="810" class="t mono">lower_80 · upper_80 · lower_95 · upper_95</text>
+  <text x="418" y="830" class="t mono">n_backtest · base_year · is_reliable</text>
+  <text x="418" y="850" class="t mono">was_clipped · is_plausible · generated_at</text>
+  <text x="418" y="876" class="t s">4 modèles en compétition par backtest roulant :</text>
+  <text x="418" y="894" class="t s" style="font-weight:700;fill:#92400E">naive · drift · linear · damped_linear</text>
+
+  <!-- Connectors dims -> fact -->
+  <line x1="610" y1="302" x2="610" y2="360" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <rect x="536" y="320" width="148" height="22" rx="11" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="610" y="335" text-anchor="middle" class="t s" style="font-weight:700;fill:#1D4ED8">country_key (1 → N)</text>
+
+  <line x1="348" y1="490" x2="396" y2="490" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <rect x="352" y="446" width="48" height="22" rx="11" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="376" y="461" text-anchor="middle" class="t s" style="font-weight:700;fill:#6D28D9">1 → N</text>
+
+  <line x1="892" y1="490" x2="824" y2="490" stroke="#0D9488" stroke-width="2.2" marker-end="url(#arrowTeal)"/>
+  <rect x="836" y="446" width="48" height="22" rx="11" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="860" y="461" text-anchor="middle" class="t s" style="font-weight:700;fill:#0F766E">1 → N</text>
+
+  <!-- Connector fact -> projections -->
+  <line x1="610" y1="636" x2="610" y2="696" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrow)" stroke-dasharray="5 5"/>
+  <rect x="622" y="652" width="182" height="24" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="713" y="668" text-anchor="middle" class="t s" style="font-weight:700;fill:#92400E">séries historiques → 4 modèles</text>
+
+  <!-- Status legend strip -->
+  <g>
+    <rect x="48" y="932" width="1074" height="46" rx="14" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadowSm)"/>
+    <circle cx="76" cy="955" r="5" fill="#16A34A"/>
+    <text x="90" y="959" class="t s" style="font-weight:700;fill:#166534">observé</text>
+    <text x="142" y="959" class="t s">is_imputed = false</text>
+    <circle cx="290" cy="955" r="5" fill="#D97706"/>
+    <text x="304" y="959" class="t s" style="font-weight:700;fill:#92400E">imputé</text>
+    <text x="350" y="959" class="t s">is_imputed = true · méthode knn / imf</text>
+    <circle cx="600" cy="955" r="5" fill="#2563EB"/>
+    <text x="614" y="959" class="t s" style="font-weight:700;fill:#1D4ED8">projeté fiable</text>
+    <text x="700" y="959" class="t s">is_reliable = true (MASE, historique, fraîcheur)</text>
+  </g>
+
+  <!-- Exports panel -->
+  <g filter="url(#shadow)">
+    <rect x="1144" y="126" width="408" height="852" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="1168" y="150" width="4" height="16" rx="2" fill="#0D9488"/>
+  <text x="1182" y="163" class="t label" fill="#0D9488">6 EXPORTS JSON PAR SNAPSHOT</text>
+  <text x="1182" y="190" class="t b">Écrits dans exports/, checksumés sha256 dans</text>
+  <text x="1182" y="207" class="t b">manifest.json puis basculés atomiquement</text>
+  <text x="1182" y="224" class="t b">vers DASHBOARD_DATA_DIR.</text>
+
+  <g>
+    <rect x="1168" y="250" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="264" width="30" height="22" rx="7" fill="#2563EB"/>
+    <text x="1197" y="280" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">01</text>
+    <text x="1222" y="280" class="t mono" style="font-weight:700;fill:#0F172A">indicators.json</text>
+    <text x="1182" y="302" class="t b">Catalogue groupé par pôle : code, nom, unité,</text>
+    <text x="1182" y="319" class="t b">short_name, couverture — ~25 Ko.</text>
+  </g>
+  <g>
+    <rect x="1168" y="348" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="362" width="30" height="22" rx="7" fill="#2563EB"/>
+    <text x="1197" y="378" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">02</text>
+    <text x="1222" y="378" class="t mono" style="font-weight:700;fill:#0F172A">country_profiles.json</text>
+    <text x="1182" y="400" class="t b">Profils pays : dernières valeurs, tendances,</text>
+    <text x="1182" y="417" class="t b">provenance — ~8,4 Mo.</text>
+  </g>
+  <g>
+    <rect x="1168" y="446" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="460" width="30" height="22" rx="7" fill="#2563EB"/>
+    <text x="1197" y="476" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">03</text>
+    <text x="1222" y="476" class="t mono" style="font-weight:700;fill:#0F172A">rankings.json</text>
+    <text x="1182" y="498" class="t b">Classements continentaux par indicateur</text>
+    <text x="1182" y="515" class="t b">(dernier point non nul par pays) — ~772 Ko.</text>
+  </g>
+  <g>
+    <rect x="1168" y="544" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="558" width="30" height="22" rx="7" fill="#2563EB"/>
+    <text x="1197" y="574" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">04</text>
+    <text x="1222" y="574" class="t mono" style="font-weight:700;fill:#0F172A">summary_stats.json</text>
+    <text x="1182" y="596" class="t b">Statistiques agrégées de la dernière coupe</text>
+    <text x="1182" y="613" class="t b">transversale — ~44 Ko.</text>
+  </g>
+  <g>
+    <rect x="1168" y="642" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="656" width="30" height="22" rx="7" fill="#D97706"/>
+    <text x="1197" y="672" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">05</text>
+    <text x="1222" y="672" class="t mono" style="font-weight:700;fill:#0F172A">projections.json</text>
+    <text x="1182" y="694" class="t b">Projections ML et intervalles 80 / 95 %,</text>
+    <text x="1182" y="711" class="t b">drapeaux de fiabilité — ~4,1 Mo.</text>
+  </g>
+  <g>
+    <rect x="1168" y="740" width="360" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="1182" y="754" width="30" height="22" rx="7" fill="#16A34A"/>
+    <text x="1197" y="770" text-anchor="middle" class="t" style="font-size:11px;font-weight:800;fill:#FFFFFF">06</text>
+    <text x="1222" y="770" class="t mono" style="font-weight:700;fill:#0F172A">quality_report.json</text>
+    <text x="1182" y="792" class="t b">Complétude, validité, fraîcheur, valeurs</text>
+    <text x="1182" y="809" class="t b">imputées, anomalies — ~139 Ko.</text>
+  </g>
+
+  <rect x="1168" y="846" width="360" height="52" rx="14" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="1184" y="868" class="t s" style="font-weight:700;fill:#0F766E">Même base, mêmes méthodes</text>
+  <text x="1184" y="886" class="t s">que le dashboard opendataviz-pipeline.</text>
+
+  <path d="M820,612 H860 V672 H1140" fill="none" stroke="#0D9488" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrowTeal)"/>
+  <rect x="884" y="660" width="204" height="24" rx="12" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="986" y="676" text-anchor="middle" class="t s" style="font-weight:700;fill:#0F766E">pipeline/export.py · 6 JSON</text>
+</svg>

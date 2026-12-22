@@ -1,0 +1,293 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-labelledby="afTitle afDesc">
+  <title id="afTitle">Le copilote OpenDataViz — du message à la réponse vérifiée</title>
+  <desc id="afDesc">Flux de l'agent : entrée, porte déterministe (small talk, ambiguïté, résolution sémantique), boucle LangGraph avec 19 outils et LLM, puis grounding numérique et sortie SSE.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-12%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadowSm" x="-12%" y="-12%" width="124%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/>
+    </marker>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+  </defs>
+  <style>
+    .t { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif; fill: #0F172A; }
+    .title { font-size: 30px; font-weight: 800; letter-spacing: -0.6px; }
+    .sub { font-size: 15px; fill: #64748B; }
+    .label { font-size: 12px; font-weight: 800; letter-spacing: 1.3px; }
+    .h { font-size: 14px; font-weight: 800; }
+    .hs { font-size: 12.5px; font-weight: 700; }
+    .b { font-size: 12px; fill: #475569; }
+    .s { font-size: 11px; fill: #64748B; }
+    .mono { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11px; fill: #334155; }
+    .tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; }
+  </style>
+
+  <rect width="1600" height="1000" fill="#F6F8FC"/>
+  <rect width="1600" height="1000" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <rect x="48" y="36" width="46" height="46" rx="13" fill="#0F172A"/>
+  <text x="71" y="67" text-anchor="middle" class="t" style="font-size:16px;font-weight:800;fill:#FFFFFF">OV</text>
+  <text x="110" y="58" class="t title">Le copilote — du message à la réponse vérifiée</text>
+  <text x="110" y="82" class="t sub">Une porte déterministe pour l'instantané, une boucle d'outils bornée pour l'analyse, un grounding strict pour la confiance.</text>
+  <rect x="1228" y="42" width="324" height="38" rx="19" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadowSm)"/>
+  <circle cx="1252" cy="61" r="5" fill="#16A34A"/>
+  <text x="1266" y="66" class="t" style="font-size:12.5px;font-weight:700;fill:#334155">FR / EN · streaming SSE progressif · 19 outils</text>
+
+  <!-- Panel 1 : Entrée -->
+  <g filter="url(#shadow)">
+    <rect x="48" y="128" width="250" height="690" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="72" y="150" width="4" height="16" rx="2" fill="#2563EB"/>
+  <text x="86" y="163" class="t label" fill="#2563EB">01 · ENTRÉE</text>
+
+  <rect x="68" y="186" width="210" height="58" rx="12" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="82" y="209" class="t mono" style="font-weight:700;fill:#1D4ED8">POST /agent/chat</text>
+  <text x="82" y="228" class="t s">Réponse complète (JSON)</text>
+
+  <rect x="68" y="256" width="210" height="58" rx="12" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="82" y="279" class="t mono" style="font-weight:700;fill:#1D4ED8">POST /agent/chat/stream</text>
+  <text x="82" y="298" class="t s">SSE progressif (delta, replace)</text>
+
+  <text x="72" y="346" class="t hs" style="fill:#0F172A">Champs du corps</text>
+  <text x="72" y="370" class="t mono">message</text>
+  <text x="72" y="390" class="t mono">language : "fr" | "en"</text>
+  <text x="72" y="410" class="t mono">session_token (sess_…)</text>
+  <text x="72" y="430" class="t mono">conversation_id</text>
+  <text x="72" y="450" class="t mono">history (16 msg max)</text>
+  <text x="72" y="470" class="t mono">progressive : true</text>
+
+  <rect x="68" y="498" width="210" height="1" fill="#E2E8F0"/>
+
+  <text x="72" y="528" class="t hs" style="fill:#0F172A">Ce qui est vérifié</text>
+  <text x="72" y="552" class="t b">• CORS explicite (origine du site)</text>
+  <text x="72" y="572" class="t b">• quota slowapi par IP et session</text>
+  <text x="72" y="592" class="t b">• corps ≤ 64 Ko</text>
+  <text x="72" y="612" class="t b">• clés API optionnelles, scopes</text>
+  <text x="72" y="632" class="t b">• budget quotidien de tokens</text>
+
+  <rect x="68" y="672" width="210" height="118" rx="12" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="82" y="696" class="t s" style="font-weight:700;fill:#334155">MÉMOIRE BORNÉE</text>
+  <text x="82" y="716" class="t s">500 sessions max (LRU), TTL 30 min,</text>
+  <text x="82" y="733" class="t s">16 messages par session. Clé =</text>
+  <text x="82" y="750" class="t s">(session_token, conversation_id) :</text>
+  <text x="82" y="767" class="t s">un onglet ne voit jamais l'autre.</text>
+
+  <!-- arrow 1 -> 2 -->
+  <line x1="300" y1="470" x2="320" y2="470" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrowBlue)"/>
+
+  <!-- Panel 2 : Porte déterministe -->
+  <g filter="url(#shadow)">
+    <rect x="324" y="128" width="270" height="690" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="348" y="150" width="4" height="16" rx="2" fill="#7C3AED"/>
+  <text x="362" y="163" class="t label" fill="#7C3AED">02 · PORTE DÉTERMINISTE</text>
+  <text x="362" y="182" class="t s">Sans appel LLM, réponse immédiate</text>
+
+  <rect x="344" y="202" width="230" height="122" rx="14" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <circle cx="364" cy="226" r="5" fill="#16A34A"/>
+  <text x="378" y="231" class="t hs">Small talk</text>
+  <text x="360" y="254" class="t s">Salutations, remerciements, au revoir,</text>
+  <text x="360" y="271" class="t s">« que sais-tu faire ? » — typos tolérées</text>
+  <text x="360" y="288" class="t s">(slt, saluuut, bjr, cc, plop, wesh…).</text>
+  <text x="360" y="310" class="t s" style="font-weight:700;fill:#166534">→ réponse instantanée FR / EN</text>
+
+  <rect x="344" y="338" width="230" height="104" rx="14" fill="#FFFBEB" stroke="#FDE68A"/>
+  <circle cx="364" cy="362" r="5" fill="#D97706"/>
+  <text x="378" y="367" class="t hs">Ambiguïté</text>
+  <text x="360" y="390" class="t s">« Congo », « CO2 »… plusieurs</text>
+  <text x="360" y="407" class="t s">candidats possibles.</text>
+  <text x="360" y="427" class="t s" style="font-weight:700;fill:#92400E">→ clarification ciblée, sans LLM</text>
+
+  <rect x="344" y="456" width="230" height="122" rx="14" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <circle cx="364" cy="480" r="5" fill="#7C3AED"/>
+  <text x="378" y="485" class="t hs">Résolution sémantique</text>
+  <text x="360" y="508" class="t s">Alias pays et indicateurs, pôles,</text>
+  <text x="360" y="525" class="t s">codes officiels, entités proches.</text>
+  <text x="360" y="546" class="t s" style="font-weight:700;fill:#6D28D9">→ contexte compact pour le LLM</text>
+  <text x="360" y="566" class="t s">+ schéma SQL et indicateurs probables</text>
+
+  <rect x="344" y="600" width="230" height="192" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="360" y="624" class="t s" style="font-weight:700;fill:#334155">AIGUILLAGE</text>
+  <text x="360" y="648" class="t s">• small talk → réponse directe</text>
+  <text x="360" y="668" class="t s">• ambiguïté → question de clarification</text>
+  <text x="360" y="688" class="t s">• question métier → boucle agent</text>
+  <text x="360" y="716" class="t s">Les trois chemins gardent les mêmes</text>
+  <text x="360" y="733" class="t s">contrôles d'origine, de quota, de taille</text>
+  <text x="360" y="750" class="t s">et de mémoire de session.</text>
+  <text x="360" y="776" class="t s" style="font-weight:700;fill:#6D28D9">Zéro latence LLM sur ces chemins.</text>
+
+  <!-- arrow 2 -> 3 -->
+  <line x1="596" y1="470" x2="614" y2="470" stroke="#7C3AED" stroke-width="2.4" marker-end="url(#arrowViolet)"/>
+
+  <!-- Panel 3 : Boucle agent -->
+  <g filter="url(#shadow)">
+    <rect x="618" y="128" width="486" height="690" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="642" y="150" width="4" height="16" rx="2" fill="#2563EB"/>
+  <text x="656" y="163" class="t label" fill="#2563EB">03 · BOUCLE AGENT LANGGRAPH</text>
+
+  <!-- LLM card -->
+  <rect x="642" y="186" width="438" height="112" rx="14" fill="#0F172A"/>
+  <rect x="660" y="202" width="30" height="30" rx="9" fill="#1E3A8A"/>
+  <path d="M668,217 h14 M675,210 v14" stroke="#60A5FA" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="702" y="214" class="t h" style="fill:#FFFFFF">LLM orchestrateur</text>
+  <text x="702" y="233" class="t" style="font-size:11.5px;fill:#94A3B8">Gemini 3.5 Flash Lite · thinking low</text>
+  <rect x="660" y="248" width="150" height="24" rx="12" fill="#1E293B"/>
+  <text x="735" y="264" text-anchor="middle" class="t tag" style="fill:#93C5FD">≤ 6 TOURS D'OUTILS</text>
+  <rect x="820" y="248" width="128" height="24" rx="12" fill="#1E293B"/>
+  <text x="884" y="264" text-anchor="middle" class="t tag" style="fill:#93C5FD">≤ 12 APPELS</text>
+  <rect x="958" y="248" width="106" height="24" rx="12" fill="#1E293B"/>
+  <text x="1011" y="264" text-anchor="middle" class="t tag" style="fill:#93C5FD">≤ 2 200 TOKENS</text>
+  <text x="660" y="290" class="t" style="font-size:11px;fill:#94A3B8">Fallback Gemini 3.1 Flash Lite → Groq · retries 429 / 5xx · timeout 30 s / 60 s</text>
+
+  <!-- arrows loop -->
+  <line x1="668" y1="298" x2="668" y2="332" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <line x1="1054" y1="332" x2="1054" y2="300" stroke="#0D9488" stroke-width="2.2" marker-end="url(#arrowTeal)"/>
+  <text x="861" y="315" text-anchor="middle" class="t s" style="font-weight:700;fill:#1D4ED8">appel d'outil · arguments validés</text>
+  <text x="861" y="330" text-anchor="middle" class="t s" style="font-weight:700;fill:#0F766E">résultat tronqué · __untrusted_data__</text>
+
+  <!-- Tools card -->
+  <rect x="642" y="336" width="438" height="300" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="660" y="362" class="t hs">19 OUTILS, 4 FAMILLES</text>
+
+  <circle cx="670" cy="388" r="4" fill="#2563EB"/>
+  <text x="684" y="392" class="t s" style="font-weight:700;fill:#1D4ED8">Exploration (7)</text>
+  <text x="660" y="410" class="t mono">list_indicators · list_countries · get_country_profile</text>
+  <text x="660" y="426" class="t mono">get_indicator_timeseries · get_indicator_ranking</text>
+  <text x="660" y="442" class="t mono">compare_countries · get_projections</text>
+
+  <circle cx="670" cy="466" r="4" fill="#0D9488"/>
+  <text x="684" y="470" class="t s" style="font-weight:700;fill:#0F766E">Analyse (8)</text>
+  <text x="660" y="488" class="t mono">get_indicator_growth · get_regional_aggregate</text>
+  <text x="660" y="504" class="t mono">get_correlation · get_outliers · get_top_movers</text>
+  <text x="660" y="520" class="t mono">get_coverage · get_country_intelligence · get_data_quality</text>
+
+  <circle cx="670" cy="544" r="4" fill="#D97706"/>
+  <text x="684" y="548" class="t s" style="font-weight:700;fill:#92400E">Production (1)</text>
+  <text x="660" y="566" class="t mono">make_chart — 15 types · auto · mutations</text>
+  <text x="660" y="582" class="t mono" style="font-size:10px">line · area · bar · stacked_bar · scatter · bubble · heatmap · treemap</text>
+  <text x="660" y="598" class="t mono" style="font-size:10px">radar · choropleth · pie · histogram · box · kpi · table</text>
+
+  <circle cx="670" cy="620" r="4" fill="#7C3AED"/>
+
+  <!-- Connaissance row -->
+  <text x="684" y="624" class="t s" style="font-weight:700;fill:#6D28D9">Connaissance (3)</text>
+
+  <!-- small notes under tools -->
+  <rect x="642" y="652" width="438" height="60" rx="12" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="658" y="674" class="t s" style="font-weight:700;fill:#1D4ED8">search_documentation (BM25) · search_reference (Wikipédia FR/EN) · run_sql</text>
+  <text x="658" y="694" class="t s">Cache outils : TTL 90 s, clé = nom + args, invalidé par version de snapshot.</text>
+
+  <rect x="642" y="722" width="438" height="80" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="658" y="744" class="t s" style="font-weight:700;fill:#0F766E">run_sql — lecture seule, en profondeur</text>
+  <text x="658" y="763" class="t s">SQLGlot AST liste blanche : 1 SELECT/WITH, 5 tables + CTE, aucun commentaire.</text>
+  <text x="658" y="780" class="t s">Timeout 5 s · 256 Mo · 2 threads · 200 lignes max · enable_external_access=false</text>
+  <text x="658" y="795" class="t s">1 tentative + 2 corrections SQL max, erreurs génériques avec code.</text>
+
+  <!-- arrow 3 -> 4 -->
+  <line x1="1106" y1="470" x2="1122" y2="470" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrowBlue)"/>
+
+  <!-- Panel 4 : Grounding & sortie -->
+  <g filter="url(#shadow)">
+    <rect x="1126" y="128" width="426" height="690" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="1150" y="150" width="4" height="16" rx="2" fill="#16A34A"/>
+  <text x="1164" y="163" class="t label" fill="#16A34A">04 · GROUNDING ET SORTIE</text>
+
+  <rect x="1146" y="186" width="386" height="112" rx="14" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="1164" y="212" class="t hs">Validation numérique stricte</text>
+  <text x="1164" y="234" class="t b">Chaque nombre de la réponse est confronté aux</text>
+  <text x="1164" y="251" class="t b">résultats d'outils. En cas d'écart : correction</text>
+  <text x="1164" y="268" class="t b">structurée (JSON schema) demandée au modèle,</text>
+  <text x="1164" y="285" class="t b">sinon la phrase est retirée ou remplacée.</text>
+
+  <rect x="1146" y="310" width="386" height="104" rx="14" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="1164" y="336" class="t hs">Fallback intelligent, jamais de refus sec</text>
+  <text x="1164" y="358" class="t b">Si le grounding échoue, la réponse est reconstruite</text>
+  <text x="1164" y="375" class="t b">à partir des résultats d'outils : phrases non</text>
+  <text x="1164" y="392" class="t b">vérifiées retirées, résumé factuel conservé.</text>
+  <text x="1164" y="406" class="t s" style="font-weight:700;fill:#92400E">Aucun chiffre non vérifié n'est présenté comme réponse.</text>
+
+  <rect x="1146" y="426" width="386" height="104" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1164" y="452" class="t hs">Réponse sourcée</text>
+  <text x="1164" y="474" class="t b">Markdown sûr · citations indicateur, pays, année,</text>
+  <text x="1164" y="491" class="t b">source · sources externes citées titre + URL</text>
+  <text x="1164" y="508" class="t b">(web::&lt;label&gt;::&lt;url&gt;, kind web).</text>
+  <text x="1164" y="524" class="t s">FR ou EN selon la langue de la question.</text>
+
+  <rect x="1146" y="542" width="386" height="104" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1164" y="568" class="t hs">Graphiques — spec JSON v1</text>
+  <text x="1164" y="590" class="t b">15 types validés strictement côté serveur,</text>
+  <text x="1164" y="607" class="t b">recommandation automatique (kind=auto),</text>
+  <text x="1164" y="624" class="t b">mutations conversationnelles re-validées.</text>
+  <text x="1164" y="640" class="t s">Couleurs imposées par palettes accessibles clair/sombre.</text>
+
+  <text x="1150" y="678" class="t s" style="font-weight:700;fill:#334155">ÉVÉNEMENTS SSE</text>
+  <g>
+    <rect x="1146" y="690" width="66" height="26" rx="13" fill="#EFF6FF" stroke="#BFDBFE"/>
+    <text x="1179" y="707" text-anchor="middle" class="t mono" style="font-weight:700;fill:#1D4ED8">delta</text>
+    <rect x="1220" y="690" width="76" height="26" rx="13" fill="#FEF3C7" stroke="#FDE68A"/>
+    <text x="1258" y="707" text-anchor="middle" class="t mono" style="font-weight:700;fill:#92400E">replace</text>
+    <rect x="1304" y="690" width="56" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="1332" y="707" text-anchor="middle" class="t mono" style="font-weight:700;fill:#334155">tool</text>
+    <rect x="1368" y="690" width="62" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="1399" y="707" text-anchor="middle" class="t mono" style="font-weight:700;fill:#334155">chart</text>
+    <rect x="1146" y="724" width="86" height="26" rx="13" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="1189" y="741" text-anchor="middle" class="t mono" style="font-weight:700;fill:#334155">heartbeat</text>
+    <rect x="1240" y="724" width="64" height="26" rx="13" fill="#DCFCE7" stroke="#BBF7D0"/>
+    <text x="1272" y="741" text-anchor="middle" class="t mono" style="font-weight:700;fill:#166534">done</text>
+    <rect x="1312" y="724" width="62" height="26" rx="13" fill="#FEE2E2" stroke="#FECACA"/>
+    <text x="1343" y="741" text-anchor="middle" class="t mono" style="font-weight:700;fill:#B91C1C">error</text>
+  </g>
+  <text x="1164" y="778" class="t s">Avec progressive=true, seules les phrases déjà vérifiées</text>
+  <text x="1164" y="795" class="t s">partent en delta ; done.reply reste la réponse autoritaire.</text>
+
+  <!-- Bottom strip -->
+  <g filter="url(#shadow)">
+    <rect x="48" y="846" width="1504" height="104" rx="20" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <rect x="72" y="866" width="4" height="16" rx="2" fill="#0F172A"/>
+  <text x="86" y="879" class="t label" fill="#0F172A">GARDE-FOUS TRANSVERSAUX</text>
+
+  <g>
+    <rect x="72" y="894" width="232" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="86" y="918" class="t s" style="font-weight:700;fill:#334155">SQLGlot AST</text>
+    <text x="176" y="918" class="t s">liste blanche, 1 requête</text>
+
+    <rect x="316" y="894" width="232" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="330" y="918" class="t s" style="font-weight:700;fill:#334155">Bornes d'exécution</text>
+    <text x="434" y="918" class="t s">5 s · 200 lignes</text>
+
+    <rect x="560" y="894" width="232" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="574" y="918" class="t s" style="font-weight:700;fill:#334155">Budget tokens</text>
+    <text x="662" y="918" class="t s">429 + Retry-After</text>
+
+    <rect x="804" y="894" width="232" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="818" y="918" class="t s" style="font-weight:700;fill:#334155">Audit JSON</text>
+    <text x="890" y="918" class="t s">sans message ni clé</text>
+
+    <rect x="1048" y="894" width="232" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="1062" y="918" class="t s" style="font-weight:700;fill:#334155">Observabilité</text>
+    <text x="1144" y="918" class="t s">Prometheus · logs</text>
+
+    <rect x="1292" y="894" width="240" height="38" rx="11" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="1306" y="918" class="t s" style="font-weight:700;fill:#334155">Sorties d'outils</text>
+    <text x="1410" y="918" class="t s">non fiables</text>
+  </g>
+</svg>

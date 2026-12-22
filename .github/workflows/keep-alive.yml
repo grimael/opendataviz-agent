@@ -1,15 +1,22 @@
 name: Keep Render API Warm
 
-# Render Free web services spin down after ~15 minutes without traffic and
-# take ~1 minute to wake up. The workspace quota is 750 instance-hours/month
-# SHARED by every Free web service, so keeping two services awake 24/7
-# (~1460 h) would exhaust it and suspend them. We therefore ping only the API
-# (~730 h/month, leaving headroom); the frontend stays cold or can be moved
-# to a free Render static site (which does not consume instance-hours).
+# Render Free spins down a web service after ~15 minutes without inbound
+# traffic (~1 minute to wake up). The workspace quota is 750 instance-hours per
+# month SHARED by every Free web service, so keeping two Docker web services
+# awake 24/7 (~1460 h) would exhaust it and Render would suspend them until the
+# next month. The frontend is therefore a Render static site (global CDN, no
+# spin-down, no instance-hours) and only the API is pinged here
+# (~730 h/month, leaving headroom).
 #
-# GitHub Actions scheduled workflows have a 5-minute minimum interval and may
-# be disabled after 60 days without repository activity. See DEPLOY.md for
-# manual dispatch and external cron alternatives (UptimeRobot, cron-job.org).
+# IMPORTANT: GitHub Actions scheduled workflows can be delayed by hours
+# (observed on this repository: ETL scheduled at 06:00 UTC ran at 11:49 and
+# 14:38 UTC, and this workflow fired once in several hours). Treat this cron
+# as a backup: configure a free external uptime monitor (cron-job.org,
+# UptimeRobot, ...) hitting https://opendataviz-agent-api.onrender.com/health/live
+# every 5 minutes as the primary keep-alive. See DEPLOY.md.
+#
+# Scheduled workflows may also be disabled after 60 days without repository
+# activity. `workflow_dispatch` allows an immediate manual ping.
 
 on:
   schedule:

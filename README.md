@@ -6,12 +6,12 @@
 
 **Plateforme de données et copilote IA pour les indicateurs de développement africains.**
 
-[![Version](https://img.shields.io/badge/version-v1.1.0_%C2%AB_Boussole_%C2%BB-2563EB?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.1.1_%C2%AB_Sentinelle_%C2%BB-2563EB?style=for-the-badge)](CHANGELOG.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/grimael/opendataviz-agent/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/grimael/opendataviz-agent/actions)
 [![License](https://img.shields.io/github/license/grimael/opendataviz-agent?style=for-the-badge&color=16A34A)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/grimael/opendataviz-agent?style=for-the-badge&color=7C3AED)](https://github.com/grimael/opendataviz-agent/commits/main)
 
-[![Application web](https://img.shields.io/badge/🌍_Application_web-ouvrir-2563EB?style=for-the-badge)](https://opendataviz-agent-web.onrender.com/)
+[![Application web](https://img.shields.io/badge/🌍_Application_web-ouvrir-2563EB?style=for-the-badge)](https://opendataviz-agent.onrender.com/)
 [![Dashboard](https://img.shields.io/badge/📊_Dashboard-opendataviz--pipeline-D97706?style=for-the-badge)](https://github.com/grimael/opendataviz-pipeline)
 
 <p>
@@ -105,7 +105,7 @@ rien à la collecte : seule la livraison des JSON diffère.
 | 📊 **15** | types de graphiques validés et rendus nativement |
 | 🧰 **19** | outils exposés à l'agent (exploration, analyse, production, connaissance) |
 | 🧾 **6** | exports JSON par snapshot, checksumés en SHA-256 |
-| 🧪 **589** | tests automatisés verts (2 ignorés sans clé LLM) |
+| 🧪 **594** | tests automatisés verts (2 ignorés sans clé LLM) |
 | ⚡ **~172 000** | faits dans le snapshot de production, score qualité 87,6 |
 
 **Ce qui distingue le projet :**
@@ -201,7 +201,8 @@ Le système s'organise en huit couches :
 7. **Services externes** — Gemini (et repli Groq), Wikipédia FR/EN pour le
    contexte encyclopédique cité.
 8. **Ops et observabilité** — GitHub Actions (CI, ETL quotidien, keep-alive),
-   deux services Docker sur Render, métriques Prometheus, logs JSON corrélés.
+   API Docker et frontend statique sur Render (CDN, sans spin-down), métriques
+   Prometheus, logs JSON corrélés.
 
 **Flux quotidien, en une ligne :**
 
@@ -232,8 +233,8 @@ un dossier de staging avant de pousser vers le dépôt du dashboard.
 | **Visualisation** | Spec JSON maison v1, Apache ECharts 6 | 15 types de graphiques, palettes accessibles |
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4 | Chat, graphiques, exports, i18n FR/EN |
 | **Observabilité** | Prometheus, logs JSON, audit JSON | Métriques, latences, budget tokens, traçabilité |
-| **Déploiement** | Docker, Render, GitHub Actions | 2 services web, CI, ETL, keep-alive |
-| **Qualité** | pytest, Ruff, fixtures dbt, benchmark Text-to-SQL | 589 tests, lint, cohérence doc ↔ code |
+| **Déploiement** | Docker, Render, GitHub Actions | API Docker + site statique, CI, ETL, keep-alive |
+| **Qualité** | pytest, Ruff, fixtures dbt, benchmark Text-to-SQL | 594 tests, lint, cohérence doc ↔ code |
 
 ---
 
@@ -352,7 +353,7 @@ opendataviz-agent/
 │   ├── Dockerfile                 # Image Next.js de production
 │   └── tests/                     # Tests de specs (Vitest, historiques)
 │
-├── tests/                         # 42 fichiers de tests pytest
+├── tests/                         # 43 fichiers de tests pytest
 ├── scripts/                       # benchmark.py, loadtest.py, seed_dbt_fixtures.py
 ├── benchmarks/                    # corpus.json (questions FR/EN) + baseline v1.0.0
 ├── docs/
@@ -883,7 +884,7 @@ exposée via des variables `NEXT_PUBLIC_*`.
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `ALLOWED_ORIGINS` | `https://opendataviz-agent-web.onrender.com` + `localhost:4321` + `localhost:5173` | Liste CORS explicite |
+| `ALLOWED_ORIGINS` | `https://opendataviz-agent.onrender.com` + `https://opendataviz-agent-web.onrender.com` + `https://opendataviz.onrender.com` + `localhost:4321` + `localhost:5173` | Liste CORS explicite |
 | `API_KEYS` | — | Clés acceptées, séparées par des virgules ; scopes optionnels `<clé>:read+export` (sans scope = tous) |
 | `REQUIRE_API_KEY` | `0` | Exige une clé sur toutes les routes |
 | `ALLOWED_HOSTS` | vide | Liste blanche d'hôtes (`TrustedHostMiddleware`) ; à renseigner en production |
@@ -910,6 +911,8 @@ exposée via des variables `NEXT_PUBLIC_*`.
 | `DASHBOARD_DATA_DIR` | `data/export` | Dossier des JSON publiés (bascule atomique depuis le snapshot) |
 | `SNAPSHOT_DIR` | `data/snapshots` | Stockage des snapshots versionnés et de `current.json` |
 | `SNAPSHOT_RETENTION` | `5` | Nombre de snapshots publiés conservés (`0` = illimité) |
+| `KEEPALIVE_SELF_PING_SECONDS` | `600` | Auto-ping interne de `/health/live` via `RENDER_EXTERNAL_URL` pour garder l'API éveillée (`0` = désactivé) |
+| `KEEPALIVE_PUBLIC_URL` | `RENDER_EXTERNAL_URL` | URL publique de l'API pour le self-ping si la plateforme ne la fournit pas |
 | `WB_END_YEAR` | année courante − 1 | Fin de la fenêtre World Bank |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://127.0.0.1:8000` (local) / URL API Render (prod) | *Frontend (build)* : URL de base de l'API, sans clé |
 
@@ -970,13 +973,14 @@ README, et que l'ancienne origine du dashboard n'a pas réapparu.
 
 Le service applicatif se déploie en service web Docker (`api/Dockerfile`) sur **Render Free** :
 l'entrepôt, le snapshot publié (manifeste + DuckDB + six JSON) et le pointeur
-`current.json` sont construits dans l'image. Le frontend se déploie séparément
-comme second service web Docker (`frontend/Dockerfile`, Next.js). Le blueprint
-[`render.yaml`](render.yaml) décrit les deux services.
+`current.json` sont construits dans l'image. Le frontend est un **site statique
+Render** (CDN global, export Next.js `NEXT_STATIC_EXPORT=1` → `frontend/out/`),
+sans spin-down ni consommation d'heures d'instance. Le blueprint
+[`render.yaml`](render.yaml) décrit l'API Docker et le site statique.
 
 ```text
 Production
-├── Web   : https://opendataviz-agent-web.onrender.com/   (Next.js, Docker)
+├── Web   : https://opendataviz-agent.onrender.com/      (site statique, CDN)
 └── Service : https://opendataviz-agent-api.onrender.com/   (FastAPI, Docker)
               ├── /health  santé + snapshot + qualité
               └── /metrics Prometheus (jeton optionnel)
@@ -993,14 +997,18 @@ Production
 **Maintien éveillé Render** : un service web Free s'endort après ~15 min sans
 trafic et le quota de **750 h d'instance/mois par workspace est partagé** entre
 tous les services web Free (deux services 24/7 ≈ 1460 h épuiseraient le quota
-et suspendraient les services). Le workflow `keep-alive.yml` ne pinge donc que
-l'API (≈ 730 h/mois, marge incluse). Le frontend reste éveillé à la demande, ou
-peut être migré en site statique Render (gratuit, sans spin-down et hors quota
-d'heures) selon [`DEPLOY.md`](DEPLOY.md).
+et suspendraient les services). Le frontend est donc servi par un site statique
+Render, qui **ne s'endort jamais** et ne consomme aucune heure d'instance ; seul
+le service API est maintenu éveillé (≈ 730 h/mois, marge incluse), par trois
+couches : un **auto-ping interne** (`api/keepalive.py`, appel de
+`RENDER_EXTERNAL_URL/health/live` toutes les 10 min), le workflow
+`keep-alive.yml` toutes les 5 minutes, et un moniteur externe gratuit
+(cron-job.org, UptimeRobot) recommandé en primaire car le cron GitHub peut être
+retardé de plusieurs heures. Détails et procédure de migration :
+[`DEPLOY.md`](DEPLOY.md).
 
 > Les workflows planifiés GitHub peuvent être désactivés après 60 jours sans
-> activité du dépôt : prévoir un cron externe (UptimeRobot, cron-job.org) en
-> secours.
+> activité du dépôt : le moniteur externe reste alors la garantie.
 
 Détails de déploiement, rollback et migration statique : [`DEPLOY.md`](DEPLOY.md).
 Politique de sécurité : [`SECURITY.md`](SECURITY.md).
@@ -1045,8 +1053,8 @@ directement ou régénérés sans dépendance.
 - **Multi-instances** : externalisation de la mémoire de session, du cache et
   des quotas dans Redis (déjà accepté par `RATE_LIMIT_STORAGE_URI` /
   `TOKEN_BUDGET_STORAGE_URI`).
-- **Frontend** : migration possible vers un site statique Render (voir
-  [`DEPLOY.md`](DEPLOY.md)) et réactivation d'une suite de tests navigateur.
+- **Frontend** : site statique Render en production (voir [`DEPLOY.md`](DEPLOY.md))
+  et réactivation d'une suite de tests navigateur.
 
 ---
 
@@ -1054,7 +1062,7 @@ directement ou régénérés sans dépendance.
 
 MIT — voir [LICENSE](LICENSE).
 
-Version actuelle : **1.1.0 — « Boussole »** (22 décembre 2026). Historique complet dans
+Version actuelle : **1.1.1 — « Sentinelle »** (22 décembre 2026). Historique complet dans
 [`CHANGELOG.md`](CHANGELOG.md).
 
 <div align="center">

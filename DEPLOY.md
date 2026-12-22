@@ -127,8 +127,9 @@ Points d'attention :
 - **Mise en veille et keep-alive** : un service web gratuit inactif 15 minutes
   s'endort ; la requête suivante le réveille en 30 à 60 secondes. Le workflow
   `.github/workflows/keep-alive.yml` pinge l'API toutes les 5 minutes
-  (`/health/live`, 3 tentatives, `workflow_dispatch` manuel). Voir la section
-  dédiée ci-dessous pour le quota Render et les limites GitHub Actions.
+  (`/health/live`, 3 tentatives, `workflow_dispatch` manuel), mais le cron
+  GitHub peut être retardé de plusieurs heures : un moniteur externe gratuit
+  reste la solution fiable (voir la section dédiée ci-dessous).
 - **Données figées entre deux déploiements** : c'est attendu, l'image embarque
   l'entrepôt. Le workflow quotidien est le mécanisme de rafraîchissement.
 - **CORS** : `ALLOWED_ORIGINS` doit correspondre exactement à l'origine du
@@ -138,63 +139,105 @@ Points d'attention :
 
 ## Maintien éveillé Render (keep-alive)
 
-Render Free applique **750 h d'instance/mois par workspace, partagées entre
-tous les services web Free** ; un service web actif 24/7 consomme environ 730 h.
-Deux services web gratuits maintenus éveillés en permanence dépasseraient le
-quota (~1460 h) et seraient suspendus jusqu'au mois suivant. Un site statique
-Render, lui, est gratuit, sans plan de calcul, sans spin-down et hors quota
-d'heures (seuls bande passante et minutes de build comptent).
+Faits Render Free (vérifiés dans la documentation officielle) :
 
-Choix retenu dans `render.yaml` / `.github/workflows/keep-alive.yml` :
+- un service web Free s'endort après **15 minutes sans trafic entrant** et se
+  réveille en ~1 minute ;
+- le workspace dispose de **750 h d'instance/mois, partagées entre tous les
+  services web Free** ; si le quota est épuisé, **tous** les services web Free
+  sont suspendus jusqu'au mois suivant ;
+- un **site statique** Render est servi par le CDN global : gratuit, **sans
+  spin-down et hors quota d'heures d'instance** (seuls bande passante et
+  minutes de build comptent).
 
-- **API** (`opendataviz-agent-api`, service web Docker Free) : maintenue éveillée
-  24/7 par le cron GitHub toutes les 5 minutes sur `/health/live` (~730 h/mois,
-  marge sous les 750 h) ;
-- **frontend** (`opendataviz-agent-web`, service web Docker Free) : laissé en
-  veille à la demande pour ne pas doubler la consommation. Option recommandée :
-  le migrer en **site statique Render** (`output: "export"` Next.js → `out/`,
-  `runtime: static` dans le blueprint, `npm run build` puis
-  `staticPublishPath: ./out`), ce qui supprime son temps de réveil sans
-  consommer d'heures d'instance.
+Architecture retenue dans `render.yaml` / `.github/workflows/keep-alive.yml` :
 
-Limites et solutions de secours :
+- **Frontend** (`opendataviz-agent`, `runtime: static`, URL
+  `https://opendataviz-agent.onrender.com/`) : site statique exporté par Next.js
+  (`NEXT_STATIC_EXPORT=1 npm run build` → `frontend/out/`). Il **ne s'endort
+  jamais** et ne consomme aucune heure d'instance.
+- **API** (`opendataviz-agent-api`, service web Docker Free) : seule
+  consommatrice du quota (~730 h/mois sur 750 h). Elle doit recevoir une requête
+  au moins toutes les 15 minutes. Trois couches de garde-veille :
+  1. **auto-ping interne** (`api/keepalive.py`, actif par défaut sur Render) :
+     au démarrage, l'API lit `RENDER_EXTERNAL_URL` (fourni par Render) et appelle
+     sa propre URL publique `/health/live` toutes les 10 minutes
+     (`KEEPALIVE_SELF_PING_SECONDS=600`, `0` pour désactiver) ; une erreur est
+     journalisée (`keepalive_self_ping_failed`) sans interrompre la boucle ;
+  2. **workflow GitHub** `.github/workflows/keep-alive.yml` toutes les
+     5 minutes sur `/health/live` (3 tentatives, `workflow_dispatch` manuel) ;
+  3. **moniteur externe** (recommandé en primaire, voir ci-dessous).
 
-- GitHub Actions planifie au minimum toutes les 5 minutes et peut désactiver un
-  workflow `schedule` après **60 jours sans activité** du dépôt. En cas de
-  désactivation, réactiver le workflow ou utiliser un cron externe gratuit
-  (UptimeRobot, cron-job.org) qui appelle la même URL toutes les 5 minutes.
-- `workflow_dispatch` permet un ping manuel immédiat depuis l'onglet Actions.
-- Le quota Render est partagé : vérifier dans le dashboard Render qu'aucun autre
-  service web Free du workspace ne consomme les heures restantes.
+### Migration depuis l'ancien service web Docker
 
-## Frontend (service séparé)
+1. Dans le dashboard Render, synchroniser le Blueprint (`render.yaml`) : Render
+   crée le site statique `opendataviz-agent` et met à jour `ALLOWED_ORIGINS` de
+   l'API. Un service existant ne peut pas changer de runtime vers `static` :
+   c'est un nouveau service.
+2. Vérifier que `https://opendataviz-agent.onrender.com/` charge l'application
+   et qu'un message à l'agent fonctionne (CORS).
+3. Supprimer l'ancien service web `opendataviz-agent-web` dans le dashboard :
+   tant qu'il existe, il peut consommer des heures d'instance et réduire la
+   marge disponible pour l'API.
 
-Le frontend `frontend/` est indépendant du dashboard. Il tourne comme service
-web Next.js (`frontend/Dockerfile`, `next start`, port 3000) et appelle l'API
-via la variable de build publique `NEXT_PUBLIC_API_BASE_URL`.
+### Fiabilité du ping (important)
+
+Le cron GitHub Actions s'est révélé **peu fiable sur ce dépôt** : l'ETL planifié
+à 06:00 UTC s'exécute entre 11:40 et 14:40 UTC, et le workflow keep-alive n'a
+tourné qu'une fois en plus de deux heures malgré un cron `*/5`. Pour garantir
+que l'API ne s'endorme jamais :
+
+1. **Primaire** : créer un moniteur gratuit toutes les 5 minutes (ou 10 min)
+   sur `https://opendataviz-agent-api.onrender.com/health/live` — par exemple
+   [cron-job.org](https://cron-job.org) ou
+   [UptimeRobot](https://uptimerobot.com) (compte gratuit, méthode GET,
+   succès si HTTP 200). C'est indépendant de GitHub et immédiat.
+2. **Secours** : conserver le workflow `.github/workflows/keep-alive.yml`
+   (5 minutes, 3 tentatives, `workflow_dispatch` manuel).
+3. **Vérifier le quota** : dans le dashboard Render → *Billing → Included
+   usage*, contrôler la consommation d'heures d'instance. Avec un seul service
+   web Free actif 24/7 (~730–744 h), la marge est de quelques heures par mois ;
+   tout autre service web Free du workspace entamerait cette marge. Les sites
+   statiques (dashboard `opendataviz` et frontend `opendataviz-agent`) ne
+   comptent pas.
+4. Les workflows planifiés GitHub peuvent aussi être désactivés après 60 jours
+   sans activité du dépôt : le moniteur externe reste alors la seule garantie.
+
+## Frontend (site statique + Docker local)
+
+Le frontend `frontend/` est indépendant du dashboard. En production, il est
+déployé comme **site statique Render** (CDN, sans spin-down) : le build
+`NEXT_STATIC_EXPORT=1 npm run build` active `output: "export"` dans
+`next.config.mjs` et produit `frontend/out/`, publié par
+`staticPublishPath: ./out` (avec `rootDir: ./frontend`). La variable de build
+publique `NEXT_PUBLIC_API_BASE_URL` pointe vers l'API.
+
+Le même dossier reste utilisable en local ou en conteneur Next.js classique
+(`frontend/Dockerfile`, `next start`, port 3000) sans `NEXT_STATIC_EXPORT` :
 
 ```bash
 cd frontend
 npm ci
 npm run typecheck
-npm run build
+npm run build                              # serveur Next.js (Docker / local)
+NEXT_STATIC_EXPORT=1 npm run build         # site statique -> out/
 docker build --build-arg NEXT_PUBLIC_API_BASE_URL=https://opendataviz-agent-api.onrender.com \
   -t opendataviz-agent-frontend .
 docker run --rm -p 3000:3000 opendataviz-agent-frontend
 ```
 
-- **Origine croisée** : ajouter l'URL publique du frontend à `ALLOWED_ORIGINS`
-  de l'API (séparée par des virgules, sans slash final), par exemple
-  `https://opendataviz-agent-web.onrender.com`. Les origines de développement
-  `http://localhost:5173` et `http://127.0.0.1:5173` sont déjà dans les
-  valeurs par défaut.
+- **Origine croisée** : `ALLOWED_ORIGINS` de l'API contient les origines
+  publiques `https://opendataviz-agent.onrender.com` (site statique) et
+  `https://opendataviz-agent-web.onrender.com` (ancien service, conservé par
+  prudence), plus `https://opendataviz.onrender.com` (dashboard). Les origines
+  de développement `http://localhost:5173` et `http://127.0.0.1:5173` sont déjà
+  dans les valeurs par défaut.
 - **Aucune clé LLM dans le build** : seule la variable publique
   `NEXT_PUBLIC_API_BASE_URL` est acceptée. Les clés restent uniquement côté
   service API.
-- Sur Render, le blueprint `render.yaml` déclare déjà les deux services
-  (`opendataviz-agent-api` et `opendataviz-agent-web`). Pour une migration en
-  site statique, construire avec `output: "export"` et publier `out/` via un
-  service `runtime: static` (le service web Docker peut alors être supprimé).
+- Sur Render, `render.yaml` déclare l'API (`opendataviz-agent-api`, Docker) et
+  le site statique (`opendataviz-agent`). L'ancien service web Docker
+  `opendataviz-agent-web` est à supprimer après la migration.
 
 ## Exploitation : sauvegarde, rotation et procédure d'incident
 

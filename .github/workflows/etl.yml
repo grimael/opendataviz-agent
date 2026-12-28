@@ -50,7 +50,7 @@ jobs:
           # wholesale and silently republishes the same stale data forever.
           date -u +%Y-%m-%dT%H:%M:%SZ > api/BUILD_STAMP
           git add api/BUILD_STAMP
-          git diff --cached --quiet || git commit -m "data(etl): refresh indicators warehouse ($(date +%Y-%m-%d))"
+          git diff --cached --quiet || git commit -m "data(etl): actualisation des indicateurs et de l'entrepôt ($(date +%Y-%m-%d))"
           git push
 
       - name: Publish data to the dashboard repository
@@ -84,7 +84,7 @@ jobs:
             echo "Dashboard data already up to date."
             exit 0
           fi
-          git commit -m "data(dashboard): publish latest indicators ($(date +%Y-%m-%d))"
+          git commit -m "data(dashboard): publication des derniers indicateurs ($(date +%Y-%m-%d))"
           git push
 
       # The dashboard (static site) redeploys automatically when the commit
